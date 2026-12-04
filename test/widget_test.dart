@@ -1,30 +1,74 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter_test/flutter_test.dart';
 import 'package:u_storeit/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  Future<void> start(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+  }
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets(
+    'switches profiles, selects a room, renames it and changes theme',
+    (tester) async {
+      await start(tester);
+      expect(find.text('Your space'), findsOneWidget);
+      expect(find.text('Bedroom · 8 items'), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+      await tester.tap(find.text('Work'));
+      await tester.pumpAndSettle();
+      expect(find.text('Office · 2 items'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+      await tester.tap(find.byTooltip('Choose room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Supply room'));
+      await tester.pumpAndSettle();
+      expect(find.text('Supply room · 1 item'), findsOneWidget);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Workshop');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Workshop'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.text('Your space'))).brightness,
+        Brightness.dark,
+      );
+    },
+  );
+
+  testWidgets(
+    'adds a drawer item, shows it in the bubble view and finds it in search',
+    (tester) async {
+      await start(tester);
+      await tester.tap(find.text('Add item'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Spare battery');
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Drawer · 9'));
+      await tester.pumpAndSettle();
+      expect(find.text('Drawer inventory'), findsOneWidget);
+      expect(find.text('Spare battery'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Find something...'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'BATTERY');
+      await tester.pumpAndSettle();
+      expect(find.text('Spare battery'), findsOneWidget);
+      expect(find.text('Bedroom · Drawer'), findsOneWidget);
+      expect(find.text('Watch'), findsNothing);
+    },
+  );
 }

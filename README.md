@@ -14,7 +14,36 @@ The project aims to make organizing personal belongings an intuitive, visually e
 ![Dart](https://img.shields.io/badge/Dart-0175C2?logo=dart)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 
-Currently in the early planning and development stage.
+The Flutter home prototype is available for trying the layout and drawer interaction.
+
+## Run the home prototype
+
+Use Flutter 3.50.1 with Dart 3.14, or a newer compatible SDK. From the repository root:
+
+```sh
+git pull --ff-only origin main
+flutter pub get
+flutter devices
+flutter run
+```
+
+If Flutter lists several devices, run `flutter run -d <device-id>`. Use
+`flutter run -d chrome` for a browser preview when Chrome appears in the device list.
+Run `flutter analyze` and `flutter test` to check the project.
+
+The home screen uses the Porcelain light and Afterglow dark designs with bundled
+Plus Jakarta Sans. Switch between Home and Work or add a sample profile. Use the
+separate Settings button to change appearance. Pick a room, drag or pinch the
+scene, and use Reset Camera to return to its default view. Edit or long-press the
+drawer to rename the room. Tap the drawer to see the focus, opening, and inventory
+bubble sequence. Add item puts an entry in the current drawer, and search finds
+entries across rooms in the active profile.
+
+The room reuses the Figma bedroom artwork across all sample rooms. Camera movement
+transforms the 2D illustration. The bubbles use timed animation, and room editing
+supports renaming. Profiles, rooms, settings, and inventory are held in memory
+for the current session. Real 3D, furniture placement, item photos, bubble physics,
+and persistent inventory storage are future work.
 
 ## Planned Features
 
