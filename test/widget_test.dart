@@ -90,6 +90,61 @@ void main() {
       expect(find.text('Spare battery'), findsOneWidget);
       expect(find.text('Supply room · Drawer'), findsOneWidget);
       expect(find.text('Stapler'), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Drawer · 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spare battery'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Camera battery');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Camera battery'), findsOneWidget);
+      expect(find.text('Spare battery'), findsNothing);
+
+      await tester.tap(find.text('Stapler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stapler'), findsOneWidget);
+      await tester.tap(find.text('Stapler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stapler'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      SharedPreferences.resetStatic();
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Choose room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Supply room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Drawer · 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Camera battery'), findsOneWidget);
+      expect(find.text('Spare battery'), findsNothing);
+      expect(find.text('Stapler'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find something...'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Camera battery');
+      await tester.pumpAndSettle();
+      expect(find.text('Supply room · Drawer'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Stapler');
+      await tester.pumpAndSettle();
+      expect(find.text('No items found'), findsOneWidget);
     },
   );
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'name_dialog.dart';
 import 'room_stage.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -125,43 +126,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return {..._profiles, profile: rooms};
   }
 
-  Future<String?> _prompt(
-    String title,
-    String label,
-    String action, {
-    String initial = '',
-  }) {
-    var value = initial;
-    return showDialog<String>(
-      context: context,
-      builder: (context) {
-        void submit() {
-          final name = value.trim();
-          if (name.isNotEmpty) Navigator.pop(context, name);
-        }
-
-        return AlertDialog(
-          title: Text(title),
-          content: TextFormField(
-            autofocus: true,
-            initialValue: initial,
-            maxLength: 40,
-            decoration: InputDecoration(labelText: label),
-            onChanged: (text) => value = text,
-            onFieldSubmitted: (_) => submit(),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(onPressed: submit, child: Text(action)),
-          ],
-        );
-      },
-    );
-  }
-
   void _selectProfile(String profile) {
     if (_profile == profile) return;
     setState(() {
@@ -173,7 +137,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _addProfile() async {
     if (_saving) return;
-    final name = await _prompt('Add profile', 'Profile name', 'Add');
+    final name = await showNameDialog(
+      context,
+      'Add profile',
+      'Profile name',
+      'Add',
+    );
     if (!mounted || name == null) return;
     if (_profiles.keys.any(
       (profile) => profile.toLowerCase() == name.toLowerCase(),
@@ -196,7 +165,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = _profile;
     final index = _roomIndex;
     final room = _room;
-    final name = await _prompt(
+    final name = await showNameDialog(
+      context,
       'Edit room',
       'Room name',
       'Save',
@@ -211,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = _profile;
     final index = _roomIndex;
     final room = _room;
-    final name = await _prompt('Add item', 'Item name', 'Add');
+    final name = await showNameDialog(context, 'Add item', 'Item name', 'Add');
     if (!mounted || name == null) return;
     final saved = await _saveInventory(
       _replaceRoom(profile, index, _Room(room.name, [...room.items, name])),
@@ -219,6 +189,24 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted || !saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Added to the drawer in ${room.name}.')),
+    );
+  }
+
+  Future<bool> _updateItem(
+    String profile,
+    int roomIndex,
+    int itemIndex,
+    String? name,
+  ) {
+    final room = _profiles[profile]![roomIndex];
+    final items = List.of(room.items);
+    if (name == null) {
+      items.removeAt(itemIndex);
+    } else {
+      items[itemIndex] = name;
+    }
+    return _saveInventory(
+      _replaceRoom(profile, roomIndex, _Room(room.name, items)),
     );
   }
 
@@ -262,6 +250,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final itemCount = _room.items.length;
+    final profile = _profile;
+    final roomIndex = _roomIndex;
     final ink = dark ? const Color(0xfff6f7f2) : const Color(0xff303b53);
     final muted = dark ? const Color(0xffbdc7bd) : const Color(0xff5d6a82);
     final controls = dark ? const Color(0xffe6edd9) : const Color(0xbaffffff);
@@ -434,6 +424,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   dark: dark,
                                   items: _room.items,
                                   onEdit: _editRoom,
+                                  onUpdateItem: (index, name) => _updateItem(
+                                    profile,
+                                    roomIndex,
+                                    index,
+                                    name,
+                                  ),
                                 ),
                                 Text(
                                   'Drag to rotate · pinch to zoom',

@@ -3,6 +3,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'name_dialog.dart';
+
 class RoomStage extends StatefulWidget {
   const RoomStage({
     super.key,
@@ -10,12 +12,14 @@ class RoomStage extends StatefulWidget {
     required this.dark,
     required this.items,
     required this.onEdit,
+    required this.onUpdateItem,
   });
 
   final String asset;
   final bool dark;
   final List<String> items;
   final VoidCallback onEdit;
+  final Future<bool> Function(int index, String? name) onUpdateItem;
 
   @override
   State<RoomStage> createState() => RoomStageState();
@@ -58,8 +62,11 @@ class RoomStageState extends State<RoomStage>
         sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
             ? AnimationStyle.noAnimation
             : null,
-        builder: (context) =>
-            _BubbleInventory(items: widget.items, dark: widget.dark),
+        builder: (context) => _BubbleInventory(
+          items: widget.items,
+          dark: widget.dark,
+          onUpdateItem: widget.onUpdateItem,
+        ),
       );
     } on TickerCanceled {
       return;
@@ -275,11 +282,92 @@ class _FrontDrawer extends StatelessWidget {
   }
 }
 
-class _BubbleInventory extends StatelessWidget {
-  const _BubbleInventory({required this.items, required this.dark});
+class _BubbleInventory extends StatefulWidget {
+  const _BubbleInventory({
+    required this.items,
+    required this.dark,
+    required this.onUpdateItem,
+  });
 
   final List<String> items;
   final bool dark;
+  final Future<bool> Function(int index, String? name) onUpdateItem;
+
+  @override
+  State<_BubbleInventory> createState() => _BubbleInventoryState();
+}
+
+enum _ItemAction { edit, delete }
+
+class _BubbleInventoryState extends State<_BubbleInventory> {
+  late final _items = List.of(widget.items);
+  bool _managingItem = false;
+
+  Future<void> _manageItem(int index) async {
+    if (_managingItem) return;
+    _managingItem = true;
+    try {
+      final item = _items[index];
+      final action = await showDialog<_ItemAction>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(item),
+          content: const Text('Stored in this drawer'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, _ItemAction.edit),
+              child: const Text('Edit'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, _ItemAction.delete),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null) return;
+
+      if (action == _ItemAction.edit) {
+        final name = await showNameDialog(
+          context,
+          'Edit item',
+          'Item name',
+          'Save',
+          initial: item,
+        );
+        if (!mounted || name == null || name == item) return;
+        final saved = await widget.onUpdateItem(index, name);
+        if (mounted && saved) setState(() => _items[index] = name);
+      } else {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Delete item?'),
+            content: Text('Remove “$item” from this drawer?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+        final saved = await widget.onUpdateItem(index, null);
+        if (mounted && saved) setState(() => _items.removeAt(index));
+      }
+    } finally {
+      _managingItem = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -293,7 +381,7 @@ class _BubbleInventory extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: items.isEmpty
+            child: _items.isEmpty
                 ? const Center(child: Text('This drawer is empty.'))
                 : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -303,8 +391,13 @@ class _BubbleInventory extends StatelessWidget {
                       spacing: 10,
                       runSpacing: 12,
                       children: [
-                        for (final (index, item) in items.indexed)
-                          _ItemBubble(item: item, index: index, dark: dark),
+                        for (final (index, item) in _items.indexed)
+                          _ItemBubble(
+                            item: item,
+                            index: index,
+                            dark: widget.dark,
+                            onTap: () => _manageItem(index),
+                          ),
                       ],
                     ),
                   ),
@@ -320,11 +413,13 @@ class _ItemBubble extends StatelessWidget {
     required this.item,
     required this.index,
     required this.dark,
+    required this.onTap,
   });
 
   final String item;
   final int index;
   final bool dark;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -362,19 +457,7 @@ class _ItemBubble extends StatelessWidget {
                   : const Color(0xff303b53),
               shape: const CircleBorder(),
             ),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: Text(item),
-                content: const Text('Stored in this drawer'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Done'),
-                  ),
-                ],
-              ),
-            ),
+            onPressed: onTap,
             child: Text(
               item,
               textAlign: TextAlign.center,

@@ -37,8 +37,9 @@ separate Settings button to change appearance. Pick a room, drag or pinch the
 scene, and use Reset Camera to return to its default view. Edit or long-press the
 drawer to rename the room. Tap the drawer to see the focus, opening, and inventory
 bubble sequence. Add item saves an entry in the current drawer, and search finds
-entries across rooms in the active profile. Added items, new profiles, and room
-names are restored when you reopen the app on the same device.
+entries across rooms in the active profile. Tap an item bubble to rename it or
+delete it after confirming. Inventory changes, new profiles, and room names are
+restored when you reopen the app on the same device.
 
 The room reuses the Figma bedroom artwork across all sample rooms. Camera movement
 transforms the 2D illustration. The bubbles use timed animation, and room editing
@@ -84,15 +85,6 @@ restarts. Real 3D, furniture placement, item photos, and bubble physics are futu
 - [ ] Google Play Store release
 
 See the [development roadmap](ROADMAP.md) for detailed milestones.
-
-## Project documentation
-
-- [Development log](docs/DEVELOPMENT_LOG.md) — chronological progress and evidence.
-- [Requirements and scope](docs/REQUIREMENTS.md) — prototype versus planned functionality.
-- [Design decisions](docs/DESIGN_DECISIONS.md) — alternatives, reasoning and trade-offs.
-- [Architecture](docs/ARCHITECTURE.md) — how the current Flutter prototype works.
-- [Learning notes](docs/LEARNING_NOTES.md) — beginner-friendly code walkthroughs and interview preparation.
-- [Portfolio and milestone checklist](docs/PORTFOLIO.md) — material for future case studies and LinkedIn updates.
 
 ## Project Vision
 
