@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'room_stage.dart';
 
@@ -20,12 +23,18 @@ class _Room {
   _Room(this.name, [List<String> sampleItems = const []])
     : items = List.of(sampleItems);
 
-  String name;
+  factory _Room.fromJson(Map<String, dynamic> json) =>
+      _Room(json['name'] as String, List<String>.from(json['items'] as List));
+
+  final String name;
   final List<String> items;
+
+  Map<String, Object> toJson() => {'name': name, 'items': items};
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _profiles = <String, List<_Room>>{
+  static const _storageKey = 'tuckspace.inventory.v1';
+  var _profiles = <String, List<_Room>>{
     'Home': [
       _Room('Bedroom', [
         'Watch',
@@ -48,9 +57,73 @@ class _HomeScreenState extends State<HomeScreen> {
   String _profile = 'Home';
   int _roomIndex = 0;
   final _stageKey = GlobalKey<RoomStageState>();
+  SharedPreferences? _storage;
+  bool _loadFailed = false;
+  bool _saving = false;
 
   List<_Room> get _rooms => _profiles[_profile]!;
   _Room get _room => _rooms[_roomIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInventory();
+  }
+
+  Future<void> _loadInventory() async {
+    try {
+      final storage = await SharedPreferences.getInstance();
+      final saved = storage.getString(_storageKey);
+      if (saved != null) {
+        final json = jsonDecode(saved) as Map<String, dynamic>;
+        final restored = json.map(
+          (profile, rooms) => MapEntry(
+            profile,
+            (rooms as List)
+                .map((room) => _Room.fromJson(room as Map<String, dynamic>))
+                .toList(),
+          ),
+        );
+        if (!restored.containsKey('Home') ||
+            restored.values.any((rooms) => rooms.isEmpty)) {
+          throw const FormatException('Invalid inventory');
+        }
+        if (!mounted) return;
+        _profiles = restored;
+      }
+      if (mounted) setState(() => _storage = storage);
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    }
+  }
+
+  Future<bool> _saveInventory(Map<String, List<_Room>> updated) async {
+    if (_saving) return false;
+    setState(() => _saving = true);
+    try {
+      if (!await _storage!.setString(_storageKey, jsonEncode(updated))) {
+        throw StateError('Storage write failed');
+      }
+      if (!mounted) return false;
+      setState(() => _profiles = updated);
+      return true;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save. Please try again.')),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Map<String, List<_Room>> _replaceRoom(String profile, int index, _Room room) {
+    final rooms = List.of(_profiles[profile]!);
+    rooms[index] = room;
+    return {..._profiles, profile: rooms};
+  }
 
   Future<String?> _prompt(
     String title,
@@ -99,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _addProfile() async {
+    if (_saving) return;
     final name = await _prompt('Add profile', 'Profile name', 'Add');
     if (!mounted || name == null) return;
     if (_profiles.keys.any(
@@ -109,11 +183,18 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       return;
     }
-    _profiles[name] = [_Room('My room')];
-    _selectProfile(name);
+    if (await _saveInventory({
+      ..._profiles,
+      name: [_Room('My room')],
+    })) {
+      _selectProfile(name);
+    }
   }
 
   Future<void> _editRoom() async {
+    if (_saving) return;
+    final profile = _profile;
+    final index = _roomIndex;
     final room = _room;
     final name = await _prompt(
       'Edit room',
@@ -122,14 +203,20 @@ class _HomeScreenState extends State<HomeScreen> {
       initial: room.name,
     );
     if (!mounted || name == null) return;
-    setState(() => room.name = name);
+    await _saveInventory(_replaceRoom(profile, index, _Room(name, room.items)));
   }
 
   Future<void> _addItem() async {
+    if (_saving) return;
+    final profile = _profile;
+    final index = _roomIndex;
     final room = _room;
     final name = await _prompt('Add item', 'Item name', 'Add');
     if (!mounted || name == null) return;
-    setState(() => room.items.add(name));
+    final saved = await _saveInventory(
+      _replaceRoom(profile, index, _Room(room.name, [...room.items, name])),
+    );
+    if (!mounted || !saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Added to the drawer in ${room.name}.')),
     );
@@ -152,6 +239,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_storage == null) {
+      return Scaffold(
+        body: Center(
+          child: _loadFailed
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Could not load your inventory.'),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _loadFailed = false);
+                        _loadInventory();
+                      },
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                )
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final itemCount = _room.items.length;
     final ink = dark ? const Color(0xfff6f7f2) : const Color(0xff303b53);

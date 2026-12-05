@@ -1,9 +1,9 @@
 
-# U StoreIt
+# Tuckspace
 
 > Your physical world, digitized.
 
-U StoreIt is an experimental mobile application that reimagines personal inventory management through interactive virtual spaces, 3D object visualization, and a Y2K-inspired user interface.
+Tuckspace is an experimental mobile application that reimagines personal inventory management through interactive virtual spaces, 3D object visualization, and a Y2K-inspired user interface.
 
 The project aims to make organizing personal belongings an intuitive, visually engaging, and enjoyable experience rather than a traditional inventory management task.
 
@@ -36,14 +36,14 @@ Plus Jakarta Sans. Switch between Home and Work or add a sample profile. Use the
 separate Settings button to change appearance. Pick a room, drag or pinch the
 scene, and use Reset Camera to return to its default view. Edit or long-press the
 drawer to rename the room. Tap the drawer to see the focus, opening, and inventory
-bubble sequence. Add item puts an entry in the current drawer, and search finds
-entries across rooms in the active profile.
+bubble sequence. Add item saves an entry in the current drawer, and search finds
+entries across rooms in the active profile. Added items, new profiles, and room
+names are restored when you reopen the app on the same device.
 
 The room reuses the Figma bedroom artwork across all sample rooms. Camera movement
 transforms the 2D illustration. The bubbles use timed animation, and room editing
-supports renaming. Profiles, rooms, settings, and inventory are held in memory
-for the current session. Real 3D, furniture placement, item photos, bubble physics,
-and persistent inventory storage are future work.
+supports renaming. Appearance and the active room selection reset when the app
+restarts. Real 3D, furniture placement, item photos, and bubble physics are future work.
 
 ## Planned Features
 
@@ -85,6 +85,15 @@ and persistent inventory storage are future work.
 
 See the [development roadmap](ROADMAP.md) for detailed milestones.
 
+## Project documentation
+
+- [Development log](docs/DEVELOPMENT_LOG.md) — chronological progress and evidence.
+- [Requirements and scope](docs/REQUIREMENTS.md) — prototype versus planned functionality.
+- [Design decisions](docs/DESIGN_DECISIONS.md) — alternatives, reasoning and trade-offs.
+- [Architecture](docs/ARCHITECTURE.md) — how the current Flutter prototype works.
+- [Learning notes](docs/LEARNING_NOTES.md) — beginner-friendly code walkthroughs and interview preparation.
+- [Portfolio and milestone checklist](docs/PORTFOLIO.md) — material for future case studies and LinkedIn updates.
+
 ## Project Vision
 
 To bridge the gap between physical belongings and digital spaces by combining practical organization tools with interactive, game-inspired experiences.
@@ -92,7 +101,3 @@ To bridge the gap between physical belongings and digital spaces by combining pr
 ## Developer
 
 Developed by [raafirama](https://github.com/raafirama) as an independent personal software development project.
-
----
-
-U StoreIt is a working title and is subject to change.

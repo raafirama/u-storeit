@@ -1,6 +1,6 @@
 {
-    "name": "u_storeit",
-    "short_name": "u_storeit",
+    "name": "Tuckspace",
+    "short_name": "Tuckspace",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

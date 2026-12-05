@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:u_storeit/main.dart';
 
 void main() {
   Future<void> start(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(412, 850));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MyApp());
@@ -46,16 +48,35 @@ void main() {
   );
 
   testWidgets(
-    'adds a drawer item, shows it in the bubble view and finds it in search',
+    'restores an added item in its profile and room after restarting',
     (tester) async {
       await start(tester);
+      await tester.tap(find.text('Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Choose room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Supply room'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Add item'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Spare battery');
       await tester.tap(find.text('Add'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Drawer · 9'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      SharedPreferences.resetStatic();
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Bedroom · 8 items'), findsOneWidget);
+      await tester.tap(find.text('Work'));
+      await tester.pumpAndSettle();
+      expect(find.text('Office · 2 items'), findsOneWidget);
+      await tester.tap(find.byTooltip('Choose room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Supply room'));
+      await tester.pumpAndSettle();
+      expect(find.text('Supply room · 2 items'), findsOneWidget);
+      await tester.tap(find.text('Drawer · 2'));
       await tester.pumpAndSettle();
       expect(find.text('Drawer inventory'), findsOneWidget);
       expect(find.text('Spare battery'), findsOneWidget);
@@ -67,8 +88,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'BATTERY');
       await tester.pumpAndSettle();
       expect(find.text('Spare battery'), findsOneWidget);
-      expect(find.text('Bedroom · Drawer'), findsOneWidget);
-      expect(find.text('Watch'), findsNothing);
+      expect(find.text('Supply room · Drawer'), findsOneWidget);
+      expect(find.text('Stapler'), findsNothing);
     },
   );
 }

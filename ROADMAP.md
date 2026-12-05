@@ -1,5 +1,19 @@
 
-# Development Roadmap
+# Tuckspace Development Roadmap
+
+## Current milestone — interactive home prototype
+
+- [x] Initial Flutter home screen and light/dark visual themes
+- [x] Sample profile and room selection
+- [x] Visible room editing control and long-press shortcut
+- [x] 2D room tilt, pinch zoom, and reset
+- [x] Animated drawer focus/opening and inventory bubble interface
+- [x] Local prototype implementation of item creation, room renaming, profile creation, and profile-scoped search
+- [x] Local prototype persistence using SharedPreferences and JSON
+- [ ] Verify the current working-tree changes with automated tests and device/demo capture
+- [ ] Collect feedback before advancing to core inventory development
+
+These checks describe prototype implementation in the local working tree, not a production release or confirmation that the latest changes have been pushed. The phases below track the fuller product scope.
 
 ## Phase 1 — Development Environment
 
@@ -16,7 +30,7 @@
 
 - [ ] Define application requirements
 - [ ] Research competing applications
-- [ ] Finalize application name
+- [x] Choose the application name (Tuckspace)
 - [ ] Establish visual identity
 - [ ] Install Figma
 - [ ] Create UI wireframes
