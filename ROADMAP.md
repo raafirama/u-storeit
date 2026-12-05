@@ -1,7 +1,41 @@
-
 # Tuckspace Development Roadmap
 
-## Phase 1 — Development Environment
+## How we work
+
+Design the next small interaction in Figma, build it in Flutter, and try it on the Android emulator. Use what you learn to refine the design and code before taking on the next piece. Keep designs and test cases small enough to revisit in the same iteration.
+
+## Current status
+
+- [x] Approve the moodboard and Y2K visual direction.
+- [x] Approve the Home design in Figma.
+- [x] Land the initial Flutter Home prototype on `main` ([31729b8](https://github.com/raafirama/u-storeit/commit/31729b8958635f55a93e5fce66b1ed9cbc348fb)). Home refinements and emulator validation are tracked below.
+- [x] Land local persistence and inventory bubble editing on `main` ([9736e66](https://github.com/raafirama/u-storeit/commit/9736e66), [0865709](https://github.com/raafirama/u-storeit/commit/0865709)).
+
+The prototype already has light and dark themes, profiles and room selection, a 2D room scene, animated drawers and inventory bubbles, and item add, rename, delete, and profile-scoped search. Room editing currently supports renaming.
+
+## Next iterations, in order
+
+1. **Emulator testing.** Run the current prototype on Android. Check both themes, profile and room switching, camera gestures and reset, drawer opening, item actions, and persistence after restarting. Record layout, touch, and performance issues.
+2. **Home refinements.** Fix the highest-impact emulator findings. Recheck layout, tap targets, and drawer and camera interactions against the approved Home design.
+3. **Basic inventory data and navigation.** Build on the current local data for profiles, rooms, drawers, and items. Make the room and drawer path clear when navigating from Home or a search result. Verify that moving an item between rooms updates both drawers and search, including after restart.
+4. **Inventory bubble viewer.** Refine the existing drawer-to-bubble interaction and handle empty drawers, crowded drawers, and dismissal.
+5. **Item inspection, add, and search.** Give an item a detail view with its name and storage location. Test the existing add, rename, delete, and search flows end to end. Add richer fields or photos in a later iteration.
+6. **Room editor.** Expand the current rename action into a simple 2D editor for managing rooms and storage locations. Validate the editing flow on Android.
+7. **Real 3D rooms.** After validating the 2D editor and inventory flow, evaluate mobile rendering and Flutter integration. Prototype one room with camera controls and one interactive piece of furniture linked to inventory, then measure performance before expanding.
+
+## Today's checklist
+
+- [ ] Launch the latest `main` on an Android emulator using the README instructions.
+- [ ] Try the Home → room → drawer → item flow, then add an item, find it with search, and restart to check that it persists.
+- [ ] Record the biggest issue you see and pick one Home refinement for the next iteration.
+
+## Later inventory work
+
+- [ ] Add nested folders and richer storage organization.
+- [ ] Add item photographs and customization options.
+- [ ] Add backup and restore.
+
+## Development setup
 
 - [x] Install Git
 - [x] Install Visual Studio Code
@@ -12,47 +46,7 @@
 - [x] Build and run initial application
 - [x] Create GitHub repository
 
-## Phase 2 — Planning and Design
-
-- [ ] Define application requirements
-- [ ] Research competing applications
-- [x] Choose the application name (Tuckspace)
-- [ ] Establish visual identity
-- [ ] Install Figma
-- [ ] Create UI wireframes
-- [ ] Design Y2K-inspired interface
-- [ ] Create interactive UI prototype
-- [ ] Design database structure
-
-## Phase 3 — Core Application
-
-- [ ] Implement application navigation
-- [ ] Create home screen
-- [ ] Implement local database
-- [ ] Create folder management system
-- [ ] Implement nested folders
-- [ ] Implement item creation and editing
-- [ ] Implement item deletion and movement
-- [ ] Add photographs to items
-- [ ] Implement global search
-- [ ] Add customization options
-- [ ] Implement backup and restoration
-
-## Phase 4 — Interactive Virtual Rooms
-
-- [ ] Evaluate 3D rendering technologies
-- [ ] Install Blender and Godot
-- [ ] Prototype Flutter and 3D engine integration
-- [ ] Create initial 3D bedroom
-- [ ] Create furniture asset library
-- [ ] Implement camera controls
-- [ ] Implement furniture placement
-- [ ] Implement furniture interaction
-- [ ] Connect furniture to inventory database
-- [ ] Add drawer and cabinet animations
-- [ ] Optimize mobile rendering
-
-## Phase 5 — 3D Object Scanning
+## Later — 3D object scanning
 
 - [ ] Research photogrammetry technologies
 - [ ] Evaluate scanning APIs and costs
@@ -63,7 +57,7 @@
 - [ ] Optimize generated 3D models
 - [ ] Connect scanned models to inventory entries
 
-## Phase 6 — Testing and Optimization
+## Ongoing testing and optimization
 
 - [ ] Unit testing
 - [ ] User interface testing
@@ -74,7 +68,7 @@
 - [ ] Accessibility improvements
 - [ ] User feedback and bug fixes
 
-## Phase 7 — Publication
+## Publication
 
 - [ ] Finalize branding
 - [ ] Create application icon
@@ -85,7 +79,7 @@
 - [ ] Conduct closed testing
 - [ ] Publish initial release
 
-## Phase 8 — Growth and Expansion
+## Growth and expansion
 
 - [ ] Gather user feedback
 - [ ] Improve user retention
