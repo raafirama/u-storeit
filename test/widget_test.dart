@@ -13,6 +13,56 @@ void main() {
   }
 
   testWidgets(
+    'migrates an old room and restores a second drawer and its position',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'tuckspace.inventory.v1':
+            '{"Home":[{"name":"Bedroom","items":["Old keys"]}]}',
+      });
+      await tester.binding.setSurfaceSize(const Size(412, 850));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      Future<void> tapText(String text) async {
+        await tester.tap(find.text(text).hitTestable());
+        await tester.pumpAndSettle();
+      }
+
+      await tapText('Edit');
+      await tapText('Add drawer');
+      await tester.enterText(find.byType(TextFormField), 'Bedside');
+      await tapText('Add');
+      final piece = find.text('Bedside · 0').hitTestable();
+      final before = tester.getCenter(piece);
+      await tester.drag(piece, const Offset(55, -35));
+      await tester.pumpAndSettle();
+      final moved = tester.getCenter(piece);
+      expect(moved.dx, greaterThan(before.dx));
+      expect(moved.dy, lessThan(before.dy));
+      await tapText('Done');
+      await tapText('Add item');
+      await tapText('Bedside');
+      await tester.enterText(find.byType(TextFormField), 'Charger');
+      await tapText('Add');
+      await tester.pumpWidget(const SizedBox.shrink());
+      SharedPreferences.resetStatic();
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      await tapText('Edit');
+      expect(tester.getCenter(find.text('Bedside · 1').hitTestable()), moved);
+      await tapText('Done');
+      await tapText('Bedside · 1');
+      expect(find.text('Charger'), findsOneWidget);
+      expect(find.text('Old keys'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText('Drawer · 1');
+      expect(find.text('Old keys'), findsOneWidget);
+      expect(find.text('Charger'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'switches profiles, selects a room, renames it and changes theme',
     (tester) async {
       await start(tester);
@@ -31,8 +81,12 @@ void main() {
 
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Rename room'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Workshop');
       await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.text('Workshop'), findsOneWidget);
 

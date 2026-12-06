@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'name_dialog.dart';
 import 'room_stage.dart';
+import 'room_editor.dart';
+import 'room_drawer.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -22,15 +24,37 @@ class HomeScreen extends StatefulWidget {
 
 class _Room {
   _Room(this.name, [List<String> sampleItems = const []])
-    : items = List.of(sampleItems);
+    : drawers = [
+        RoomDrawer('Drawer', const Offset(.12, .60), List.of(sampleItems)),
+      ];
 
-  factory _Room.fromJson(Map<String, dynamic> json) =>
-      _Room(json['name'] as String, List<String>.from(json['items'] as List));
-
+  _Room.withDrawers(this.name, this.drawers);
+  factory _Room.fromJson(Map<String, dynamic> json) {
+    if (!json.containsKey('drawers')) {
+      return _Room(
+        json['name'] as String,
+        List<String>.from(json['items'] as List),
+      );
+    }
+    return _Room.withDrawers(json['name'] as String, [
+      for (final d in json['drawers'] as List)
+        RoomDrawer.fromJson(d as Map<String, dynamic>),
+    ]);
+  }
   final String name;
-  final List<String> items;
+  final List<RoomDrawer> drawers;
+  Iterable<String> get items => drawers.expand((d) => d.items);
+  _Room withItems(int index, List<String> items) {
+    final updated = List.of(drawers);
+    updated[index] = RoomDrawer(
+      drawers[index].name,
+      drawers[index].position,
+      items,
+    );
+    return _Room.withDrawers(name, updated);
+  }
 
-  Map<String, Object> toJson() => {'name': name, 'items': items};
+  Map<String, Object> toJson() => {'name': name, 'drawers': drawers};
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -165,15 +189,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = _profile;
     final index = _roomIndex;
     final room = _room;
-    final name = await showNameDialog(
-      context,
-      'Edit room',
-      'Room name',
-      'Save',
-      initial: room.name,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => RoomEditor(
+          name: room.name,
+          drawers: room.drawers,
+          asset: 'assets/room/${dark ? "afterglow" : "porcelain"}.svg',
+          onSave: (name, drawers) => _saveInventory(
+            _replaceRoom(profile, index, _Room.withDrawers(name, drawers)),
+          ),
+        ),
+      ),
     );
-    if (!mounted || name == null) return;
-    await _saveInventory(_replaceRoom(profile, index, _Room(name, room.items)));
   }
 
   Future<void> _addItem() async {
@@ -181,32 +209,58 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = _profile;
     final index = _roomIndex;
     final room = _room;
+    final drawerIndex = room.drawers.length == 1
+        ? 0
+        : await showModalBottomSheet<int>(
+            context: context,
+            showDragHandle: true,
+            builder: (context) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const ListTile(title: Text('Choose a drawer')),
+                  for (var i = 0; i < room.drawers.length; i++)
+                    ListTile(
+                      title: Text(room.drawers[i].name),
+                      onTap: () => Navigator.pop(context, i),
+                    ),
+                ],
+              ),
+            ),
+          );
+    if (!mounted || drawerIndex == null) return;
+    final drawer = room.drawers[drawerIndex];
     final name = await showNameDialog(context, 'Add item', 'Item name', 'Add');
     if (!mounted || name == null) return;
     final saved = await _saveInventory(
-      _replaceRoom(profile, index, _Room(room.name, [...room.items, name])),
+      _replaceRoom(
+        profile,
+        index,
+        room.withItems(drawerIndex, [...drawer.items, name]),
+      ),
     );
     if (!mounted || !saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Added to the drawer in ${room.name}.')),
+      SnackBar(content: Text('Added to ${drawer.name} in ${room.name}.')),
     );
   }
 
   Future<bool> _updateItem(
     String profile,
     int roomIndex,
+    int drawerIndex,
     int itemIndex,
     String? name,
   ) {
     final room = _profiles[profile]![roomIndex];
-    final items = List.of(room.items);
+    final items = List.of(room.drawers[drawerIndex].items);
     if (name == null) {
       items.removeAt(itemIndex);
     } else {
       items[itemIndex] = name;
     }
     return _saveInventory(
-      _replaceRoom(profile, roomIndex, _Room(room.name, items)),
+      _replaceRoom(profile, roomIndex, room.withItems(drawerIndex, items)),
     );
   }
 
@@ -422,14 +476,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   key: _stageKey,
                                   asset: 'assets/room/$themeAsset.svg',
                                   dark: dark,
-                                  items: _room.items,
+                                  drawers: _room.drawers,
                                   onEdit: _editRoom,
-                                  onUpdateItem: (index, name) => _updateItem(
-                                    profile,
-                                    roomIndex,
-                                    index,
-                                    name,
-                                  ),
+                                  onUpdateItem: (drawerIndex, index, name) =>
+                                      _updateItem(
+                                        profile,
+                                        roomIndex,
+                                        drawerIndex,
+                                        index,
+                                        name,
+                                      ),
                                 ),
                                 Text(
                                   'Drag to rotate · pinch to zoom',
@@ -658,15 +714,17 @@ class _InventorySearch extends SearchDelegate<void> {
     final term = query.trim().toLowerCase();
     final matches = [
       for (final room in rooms)
-        for (final item in room.items)
-          if (item.toLowerCase().contains(term)) (item, room.name),
+        for (final drawer in room.drawers)
+          for (final item in drawer.items)
+            if (item.toLowerCase().contains(term))
+              (item, room.name, drawer.name),
     ];
     if (matches.isEmpty) return const Center(child: Text('No items found'));
     return ListView.builder(
       itemCount: matches.length,
       itemBuilder: (context, index) {
-        final (item, room) = matches[index];
-        return ListTile(title: Text(item), subtitle: Text('$room · Drawer'));
+        final (item, room, drawer) = matches[index];
+        return ListTile(title: Text(item), subtitle: Text('$room · $drawer'));
       },
     );
   }

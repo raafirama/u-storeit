@@ -4,22 +4,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'name_dialog.dart';
+import 'room_drawer.dart';
 
 class RoomStage extends StatefulWidget {
   const RoomStage({
     super.key,
     required this.asset,
     required this.dark,
-    required this.items,
+    required this.drawers,
     required this.onEdit,
     required this.onUpdateItem,
   });
 
   final String asset;
   final bool dark;
-  final List<String> items;
+  final List<RoomDrawer> drawers;
   final VoidCallback onEdit;
-  final Future<bool> Function(int index, String? name) onUpdateItem;
+  final Future<bool> Function(int drawerIndex, int index, String? name)
+  onUpdateItem;
 
   @override
   State<RoomStage> createState() => RoomStageState();
@@ -47,8 +49,10 @@ class RoomStageState extends State<RoomStage>
     super.dispose();
   }
 
-  Future<void> _open() async {
+  Future<void> _open(int drawerIndex) async {
     if (_busy) return;
+    final drawer = widget.drawers[drawerIndex];
+    final update = widget.onUpdateItem;
     setState(() => _busy = true);
     try {
       if (!MediaQuery.disableAnimationsOf(context)) {
@@ -63,9 +67,10 @@ class RoomStageState extends State<RoomStage>
             ? AnimationStyle.noAnimation
             : null,
         builder: (context) => _BubbleInventory(
-          items: widget.items,
+          title: drawer.name,
+          items: drawer.items,
           dark: widget.dark,
-          onUpdateItem: widget.onUpdateItem,
+          onUpdateItem: (index, name) => update(drawerIndex, index, name),
         ),
       );
     } on TickerCanceled {
@@ -91,6 +96,7 @@ class RoomStageState extends State<RoomStage>
         return ClipRect(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onLongPress: _busy ? null : widget.onEdit,
             onScaleStart: _busy ? null : (_) => _startZoom = _zoom,
             onScaleUpdate: _busy
                 ? null
@@ -142,47 +148,13 @@ class RoomStageState extends State<RoomStage>
                                   widget.asset,
                                   excludeFromSemantics: true,
                                 ),
-                                Positioned(
-                                  left: width * .09,
-                                  top: height * .39,
-                                  width: width * .27,
-                                  height: height * .31,
-                                  child: Semantics(
-                                    label: 'Open drawer',
-                                    button: true,
-                                    onTap: _busy ? null : _open,
-                                    child: GestureDetector(
-                                      excludeFromSemantics: true,
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _busy ? null : _open,
-                                      onLongPress: _busy ? null : widget.onEdit,
-                                    ),
+                                for (var i = 0; i < widget.drawers.length; i++)
+                                  DrawerPiece(
+                                    drawer: widget.drawers[i],
+                                    asset: widget.asset,
+                                    bounds: bounds.biggest,
+                                    onTap: _busy ? null : () => _open(i),
                                   ),
-                                ),
-                                Positioned(
-                                  left: width * .05,
-                                  top: height * .15,
-                                  child: GestureDetector(
-                                    onLongPress: _busy ? null : widget.onEdit,
-                                    child: TextButton(
-                                      onPressed: _busy ? null : _open,
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: const Color(
-                                          0xff35434b,
-                                        ),
-                                        backgroundColor: glass,
-                                        minimumSize: const Size(106, 36),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Drawer · ${widget.items.length}',
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                    ),
-                                  ),
-                                ),
                               ],
                             ),
                           ),
@@ -285,10 +257,12 @@ class _FrontDrawer extends StatelessWidget {
 class _BubbleInventory extends StatefulWidget {
   const _BubbleInventory({
     required this.items,
+    required this.title,
     required this.dark,
     required this.onUpdateItem,
   });
 
+  final String title;
   final List<String> items;
   final bool dark;
   final Future<bool> Function(int index, String? name) onUpdateItem;
@@ -376,7 +350,7 @@ class _BubbleInventoryState extends State<_BubbleInventory> {
       child: Column(
         children: [
           Text(
-            'Drawer inventory',
+            '${widget.title} inventory',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 12),
