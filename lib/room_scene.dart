@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'room_drawer.dart';
+import 'furniture.dart';
 
 // Orthographic orbit camera. X and Z span the floor, Y is height.
 class _Camera {
@@ -40,6 +41,7 @@ class RoomScene extends StatefulWidget {
     required this.dark,
     required this.onDrawer,
     this.onMove,
+    this.onDrop,
     this.onEdit,
     this.focusIndex,
     this.focus = 0,
@@ -49,6 +51,7 @@ class RoomScene extends StatefulWidget {
   final bool dark;
   final ValueChanged<int> onDrawer;
   final void Function(int, Offset)? onMove;
+  final ValueChanged<int>? onDrop;
   final VoidCallback? onEdit;
   final int? focusIndex;
   final double focus, open;
@@ -108,13 +111,15 @@ class RoomSceneState extends State<RoomScene> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CustomPaint(
-                  painter: _RoomPainter(
-                    cam,
-                    widget.drawers,
-                    widget.dark,
-                    selected,
-                    widget.open,
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _RoomPainter(
+                      cam,
+                      widget.drawers,
+                      widget.dark,
+                      selected,
+                      widget.open,
+                    ),
                   ),
                 ),
                 if (f == 0)
@@ -133,6 +138,9 @@ class RoomSceneState extends State<RoomScene> {
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () => widget.onDrawer(i),
+                            onPanEnd: widget.onMove == null
+                                ? null
+                                : (_) => widget.onDrop?.call(i),
                             onPanUpdate: widget.onMove == null
                                 ? null
                                 : (d) => widget.onMove!(
@@ -175,6 +183,16 @@ class RoomSceneState extends State<RoomScene> {
 
 class _RoomPainter extends CustomPainter {
   _RoomPainter(this.cam, this.drawers, this.dark, this.selected, this.open);
+  static final arcs = [
+    for (var corner = 0; corner < 4; corner++)
+      [
+        for (var step = 0; step <= 3; step++)
+          Offset(
+            math.cos((corner + step / 3) * math.pi / 2),
+            math.sin((corner + step / 3) * math.pi / 2),
+          ),
+      ],
+  ];
   final _Camera cam;
   final List<RoomDrawer> drawers;
   final bool dark;
@@ -190,7 +208,7 @@ class _RoomPainter extends CustomPainter {
     void polygon(List<Offset> points, Color color, {bool outline = true}) {
       final path = Path()..addPolygon(points, true);
       canvas.drawPath(path, Paint()..color = color);
-      if (outline)
+      if (outline) {
         canvas.drawPath(
           path,
           Paint()
@@ -199,6 +217,7 @@ class _RoomPainter extends CustomPainter {
             ..strokeWidth = .85
             ..strokeJoin = StrokeJoin.round,
         );
+      }
     }
 
     void line(Offset a, Offset b, double alpha) => canvas.drawLine(
@@ -214,8 +233,8 @@ class _RoomPainter extends CustomPainter {
       p(3, 0, 3),
       p(-3, 0, 3),
     ], blue.withValues(alpha: .17));
-    for (var i = -6; i <= 6; i++) {
-      final t = i / 2;
+    for (var i = -5; i <= 5; i++) {
+      final t = i * .6;
       line(p(t, 0, -3), p(t, 0, 3), .28);
       line(p(-3, 0, t), p(3, 0, t), .28);
     }
@@ -229,12 +248,6 @@ class _RoomPainter extends CustomPainter {
         wall(3, 2.6),
         wall(-3, 2.6),
       ], blue.withValues(alpha: .10));
-      for (var i = -5; i < 6; i++) {
-        line(wall(i / 2, 0), wall(i / 2, 2.6), .19);
-      }
-      for (var i = 1; i < 6; i++) {
-        line(wall(-3, i * .45), wall(3, i * .45), .19);
-      }
     }
 
     final solids = <({double depth, void Function() draw})>[];
@@ -248,19 +261,13 @@ class _RoomPainter extends CustomPainter {
       double d,
       Color tint,
     ) {
-      final radius = math.min(w, d) * .19;
+      final radius = math.min(w, d) * .36;
       final ring = <Offset>[];
       for (var corner = 0; corner < 4; corner++) {
         final cx = x + (corner == 0 || corner == 3 ? 1 : -1) * (w / 2 - radius);
         final cz = z + (corner < 2 ? 1 : -1) * (d / 2 - radius);
-        for (var step = 0; step <= 5; step++) {
-          final angle = (corner + step / 5) * math.pi / 2;
-          ring.add(
-            Offset(
-              cx + radius * math.cos(angle),
-              cz + radius * math.sin(angle),
-            ),
-          );
+        for (final direction in arcs[corner]) {
+          ring.add(Offset(cx, cz) + direction * radius);
         }
       }
       solids.add((
@@ -278,20 +285,6 @@ class _RoomPainter extends CustomPainter {
               outline: false,
             );
             line(bottom[i], bottom[j], .62);
-            if (edge.distance > .35) {
-              for (final t in [.25, .5, .75]) {
-                line(
-                  Offset.lerp(bottom[i], bottom[j], t)!,
-                  Offset.lerp(top[i], top[j], t)!,
-                  .25,
-                );
-              }
-              line(
-                Offset.lerp(bottom[i], top[i], .5)!,
-                Offset.lerp(bottom[j], top[j], .5)!,
-                .25,
-              );
-            }
           }
           polygon(
             top,
@@ -305,30 +298,63 @@ class _RoomPainter extends CustomPainter {
       ));
     }
 
-    solid(1.1, 0, -1.1, 2.05, .48, 3.0, blue);
-    solid(1.1, .48, -1.1, 2.0, .28, 2.95, pink);
-    solid(1.1, .76, -2.13, 1.32, .19, .65, blue);
-    for (final x in [-2.45, -.95]) {
-      for (final z in [-2.4, -1.68]) {
-        solid(x, 0, z, .14, 1.05, .14, blue);
-      }
-    }
-    solid(-1.7, 1.05, -2.04, 1.92, .18, 1.05, blue);
     for (final (i, drawer) in drawers.indexed) {
       final v = _location(drawer);
+      void piece(
+        double x,
+        double y,
+        double z,
+        double w,
+        double h,
+        double d,
+        Color tint,
+      ) => solid(v.dx + x, y, v.dy + z, w, h, d, tint);
+      switch (drawer.kind) {
+        case Furniture.bed:
+          piece(0, 0, 0, 1.35, .42, 1.95, blue);
+          piece(0, .42, 0, 1.32, .22, 1.90, pink);
+          piece(0, .64, -.62, .84, .14, .45, blue);
+          continue;
+        case Furniture.sofa:
+          piece(0, 0, 0, 1.65, .55, 1.05, pink);
+          piece(0, .5, -.38, 1.62, .50, .32, blue);
+          continue;
+        case Furniture.desk:
+          for (final x in [-.54, .54]) {
+            piece(x, 0, 0, .19, .84, .75, blue);
+          }
+          piece(0, .84, 0, 1.65, .19, .98, pink);
+          continue;
+        case Furniture.shelf:
+          for (final x in [-.56, .56]) {
+            piece(x, 0, 0, .13, 1.55, .68, blue);
+          }
+          for (final y in [.04, .75, 1.46]) {
+            piece(0, y, 0, 1.18, .12, .70, pink);
+          }
+          continue;
+        case Furniture.cabinet:
+          piece(0, 0, 0, 1.12, 1.74, .85, blue);
+          for (final x in [-.26, .26]) {
+            piece(x, .1, .41, .49, 1.52, .16, pink);
+          }
+          continue;
+        case Furniture.drawer:
+          break;
+      }
       solid(v.dx, 0, v.dy, 1.1, 1.22, .97, blue);
-      for (var row = 0; row < 3; row++) {
-        final slide = row == 2 && i == selected ? open * .48 : 0.0;
+      for (var row = 0; row < 2; row++) {
+        final slide = row == 1 && i == selected ? open * .48 : 0.0;
         solid(
           v.dx,
-          .09 + row * .37,
+          .09 + row * .54,
           v.dy + .43 + slide / 2,
           .98,
-          .32,
+          .45,
           .2 + slide,
           pink,
         );
-        solid(v.dx, .22 + row * .37, v.dy + .56 + slide, .31, .055, .07, blue);
+        solid(v.dx, .22 + row * .54, v.dy + .56 + slide, .31, .055, .07, blue);
       }
     }
     solids.sort((a, b) => a.depth.compareTo(b.depth));
@@ -338,5 +364,14 @@ class _RoomPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RoomPainter old) => true;
+  bool shouldRepaint(_RoomPainter old) =>
+      old.cam.c != cam.c ||
+      old.cam.s != cam.s ||
+      old.cam.pitch != cam.pitch ||
+      old.cam.scale != cam.scale ||
+      old.cam.target != cam.target ||
+      old.dark != dark ||
+      old.selected != selected ||
+      old.open != open ||
+      old.drawers != drawers;
 }

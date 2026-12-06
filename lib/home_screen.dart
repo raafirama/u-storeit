@@ -50,6 +50,7 @@ class _Room {
       drawers[index].name,
       drawers[index].position,
       items,
+      drawers[index].kind,
     );
     return _Room.withDrawers(name, updated);
   }
@@ -218,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  const ListTile(title: Text('Choose a drawer')),
+                  const ListTile(title: Text('Choose furniture')),
                   for (var i = 0; i < room.drawers.length; i++)
                     ListTile(
                       title: Text(room.drawers[i].name),

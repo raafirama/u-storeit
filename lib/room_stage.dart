@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'room_scene.dart';
+import 'item_emoji.dart';
 
 import 'name_dialog.dart';
 import 'room_drawer.dart';
@@ -163,7 +164,7 @@ class _BubbleInventoryState extends State<_BubbleInventory>
         context: context,
         builder: (context) => AlertDialog(
           title: Text(item),
-          content: const Text('Stored in this drawer'),
+          content: Text('Stored in ${widget.title}'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -233,7 +234,7 @@ class _BubbleInventoryState extends State<_BubbleInventory>
           const SizedBox(height: 12),
           Expanded(
             child: _items.isEmpty
-                ? const Center(child: Text('This drawer is empty.'))
+                ? const Center(child: Text('No items here yet.'))
                 : GridView.builder(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
                     gridDelegate:
@@ -323,11 +324,24 @@ class _ItemBubble extends StatelessWidget {
               shape: const CircleBorder(),
             ),
             onPressed: onTap,
-            child: Text(
-              item,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ExcludeSemantics(
+                  child: Text(
+                    itemEmoji(item),
+                    style: const TextStyle(fontSize: 19),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    item,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

@@ -44,7 +44,7 @@ void main() {
       await tester.tap(watch);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Stored in this drawer'), findsOneWidget);
+      expect(find.text('Stored in Drawer'), findsOneWidget);
     },
   );
 
@@ -66,7 +66,10 @@ void main() {
       }
 
       await tapText('Edit');
-      await tapText('Add drawer');
+      await tester.enterText(find.byType(TextField), 'shel');
+      await tester.pumpAndSettle();
+      expect(find.text('Desk'), findsNothing);
+      await tapText('Shelf');
       await tester.enterText(find.byType(TextFormField), 'Bedside');
       await tapText('Add');
       final piece = find.text('Bedside · 0').hitTestable();
@@ -86,10 +89,13 @@ void main() {
       await tester.pumpWidget(const MyApp());
       await tester.pumpAndSettle();
       await tapText('Edit');
+      await tester.tap(find.byTooltip('Close catalog'));
+      await tester.pumpAndSettle();
       expect(tester.getCenter(find.text('Bedside · 1').hitTestable()), moved);
       await tapText('Done');
       await tapText('Bedside · 1');
       expect(find.text('Charger'), findsOneWidget);
+      expect(find.text('🔌'), findsOneWidget);
       expect(find.text('Old keys'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -118,6 +124,8 @@ void main() {
       expect(find.text('Supply room · 1 item'), findsOneWidget);
 
       await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close catalog'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Rename room'));
       await tester.pumpAndSettle();
