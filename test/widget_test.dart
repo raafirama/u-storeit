@@ -19,6 +19,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('search reaches matching rooms across profiles from Home', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Find something...'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'ADAPTER');
+    await tester.pumpAndSettle();
+    expect(find.text('Work · Office'), findsOneWidget);
+    expect(find.text('Adapter'), findsOneWidget);
+    expect(find.text('Home · Bedroom'), findsNothing);
+  });
   testWidgets(
     'orbit changes the drawer projection and bubbles drift while tappable',
     (tester) async {
@@ -189,7 +201,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'BATTERY');
       await tester.pumpAndSettle();
       expect(find.text('Spare battery'), findsOneWidget);
-      expect(find.text('Supply room · Drawer'), findsOneWidget);
+      expect(find.text('Work · Supply room'), findsOneWidget);
       expect(find.text('Stapler'), findsNothing);
 
       await tester.binding.handlePopRoute();
@@ -242,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Camera battery');
       await tester.pumpAndSettle();
-      expect(find.text('Supply room · Drawer'), findsOneWidget);
+      expect(find.text('Work · Supply room'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Stapler');
       await tester.pumpAndSettle();
       expect(find.text('No items found'), findsOneWidget);

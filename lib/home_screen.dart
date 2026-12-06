@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'name_dialog.dart';
 import 'room_stage.dart';
 import 'room_editor.dart';
+import 'item_emoji.dart';
 import 'room_drawer.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -266,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _search() {
-    showSearch<void>(context: context, delegate: _InventorySearch(_rooms));
+    showSearch<void>(context: context, delegate: _InventorySearch(_profiles));
   }
 
   void _settings() {
@@ -687,9 +688,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
 }
 
 class _InventorySearch extends SearchDelegate<void> {
-  _InventorySearch(this.rooms) : super(searchFieldLabel: 'Find something...');
+  _InventorySearch(this.profiles)
+    : super(searchFieldLabel: 'Find something...');
 
-  final List<_Room> rooms;
+  final Map<String, List<_Room>> profiles;
 
   @override
   List<Widget> buildActions(BuildContext context) => [
@@ -712,19 +714,56 @@ class _InventorySearch extends SearchDelegate<void> {
 
   Widget _matches(BuildContext context) {
     final term = query.trim().toLowerCase();
-    final matches = [
-      for (final room in rooms)
-        for (final drawer in room.drawers)
-          for (final item in drawer.items)
-            if (item.toLowerCase().contains(term))
-              (item, room.name, drawer.name),
-    ];
-    if (matches.isEmpty) return const Center(child: Text('No items found'));
+    final rows = <({String title, String? furniture})>[];
+    for (final profile in profiles.entries) {
+      for (final room in profile.value) {
+        var hasHeading = false;
+        for (final piece in room.drawers) {
+          for (final item in piece.items) {
+            if (!item.toLowerCase().contains(term)) continue;
+            if (!hasHeading) {
+              rows.add((
+                title: '${profile.key} · ${room.name}',
+                furniture: null,
+              ));
+              hasHeading = true;
+            }
+            rows.add((title: item, furniture: piece.name));
+          }
+        }
+      }
+    }
+    if (rows.isEmpty) return const Center(child: Text('No items found'));
     return ListView.builder(
-      itemCount: matches.length,
+      itemCount: rows.length,
       itemBuilder: (context, index) {
-        final (item, room, drawer) = matches[index];
-        return ListTile(title: Text(item), subtitle: Text('$room · $drawer'));
+        final row = rows[index];
+        if (row.furniture == null) {
+          return Semantics(
+            header: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    row.title,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return ListTile(
+          leading: ExcludeSemantics(child: Text(itemEmoji(row.title))),
+          title: Text(row.title),
+          subtitle: Text(row.furniture!),
+        );
       },
     );
   }

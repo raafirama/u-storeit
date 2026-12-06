@@ -33,8 +33,9 @@
 - [ ] Implement nested folders
 - [ ] Implement item creation and editing
 - [ ] Implement item deletion and movement
-- [ ] Add photographs to items
-- [ ] Implement global search
+- [ ] Add optional camera and gallery photos during item creation and inspection
+- [x] Show an automatic item emoji when adding an item by name
+- [x] Search every profile and group results by room
 - [ ] Add customization options
 - [ ] Implement backup and restoration
 
@@ -44,13 +45,13 @@
 - [ ] Install Blender and Godot
 - [ ] Prototype Flutter and 3D engine integration
 - [ ] Create initial 3D bedroom
-- [ ] Create furniture asset library
+- [x] Add a searchable catalog of six rounded furniture models
 - [ ] Implement camera controls
-- [ ] Implement furniture placement
+- [x] Add furniture placement with optional grid snapping
 - [ ] Implement furniture interaction
 - [ ] Connect furniture to inventory database
 - [ ] Add drawer and cabinet animations
-- [ ] Optimize mobile rendering
+- [ ] Profile orbit and inventory frame times on Android hardware
 
 ## Phase 5 — 3D Object Scanning
 
