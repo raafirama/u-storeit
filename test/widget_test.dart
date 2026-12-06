@@ -1,9 +1,16 @@
+import 'package:u_storeit/room_scene.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:u_storeit/main.dart';
 
 void main() {
+  void reducedMotion(WidgetTester tester) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+
   Future<void> start(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(412, 850));
@@ -13,8 +20,38 @@ void main() {
   }
 
   testWidgets(
+    'orbit changes the drawer projection and bubbles drift while tappable',
+    (tester) async {
+      await start(tester);
+      final drawer = find.text('Drawer · 8');
+      final initial = tester.getCenter(drawer);
+      final scene = find.byType(RoomScene);
+      await tester.dragFrom(
+        tester.getCenter(scene) - const Offset(0, 70),
+        const Offset(72, 0),
+      );
+      await tester.pumpAndSettle();
+      expect((tester.getCenter(drawer) - initial).distance, greaterThan(5));
+      await tester.tap(drawer);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 850));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final watch = find.text('Watch');
+      final first = tester.getCenter(watch);
+      await tester.pump(const Duration(seconds: 2));
+      expect((tester.getCenter(watch) - first).distance, greaterThan(3));
+      await tester.tap(watch);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Stored in this drawer'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'migrates an old room and restores a second drawer and its position',
     (tester) async {
+      reducedMotion(tester);
       SharedPreferences.setMockInitialValues({
         'tuckspace.inventory.v1':
             '{"Home":[{"name":"Bedroom","items":["Old keys"]}]}',
@@ -65,6 +102,7 @@ void main() {
   testWidgets(
     'switches profiles, selects a room, renames it and changes theme',
     (tester) async {
+      reducedMotion(tester);
       await start(tester);
       expect(find.text('Your space'), findsOneWidget);
       expect(find.text('Bedroom · 8 items'), findsOneWidget);
@@ -104,6 +142,7 @@ void main() {
   testWidgets(
     'restores an added item in its profile and room after restarting',
     (tester) async {
+      reducedMotion(tester);
       await start(tester);
       await tester.tap(find.text('Work'));
       await tester.pumpAndSettle();

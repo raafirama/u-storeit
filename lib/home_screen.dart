@@ -195,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => RoomEditor(
           name: room.name,
           drawers: room.drawers,
-          asset: 'assets/room/${dark ? "afterglow" : "porcelain"}.svg',
+          dark: dark,
           onSave: (name, drawers) => _saveInventory(
             _replaceRoom(profile, index, _Room.withDrawers(name, drawers)),
           ),
@@ -474,7 +474,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               children: [
                                 RoomStage(
                                   key: _stageKey,
-                                  asset: 'assets/room/$themeAsset.svg',
                                   dark: dark,
                                   drawers: _room.drawers,
                                   onEdit: _editRoom,

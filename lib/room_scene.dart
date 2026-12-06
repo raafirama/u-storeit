@@ -1,0 +1,342 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'room_drawer.dart';
+
+// Orthographic orbit camera. X and Z span the floor, Y is height.
+class _Camera {
+  _Camera(Size size, double yaw, this.pitch, double zoom, this.target)
+    : c = math.cos(yaw),
+      s = math.sin(yaw),
+      scale = size.shortestSide * zoom / 9.4,
+      origin = size.center(Offset.zero);
+  final double c, s, pitch, scale;
+  final Offset origin;
+  final Offset target;
+
+  double depth(double x, double z) => x * s + z * c;
+  Offset project(double x, double y, double z) =>
+      origin +
+      Offset(
+        ((x - target.dx) * c - (z - target.dy) * s) * scale,
+        (depth(x - target.dx, z - target.dy) * math.sin(pitch) -
+                (y - .95) * math.cos(pitch)) *
+            scale,
+      );
+  Offset floorDelta(Offset delta) {
+    final side = delta.dx / scale;
+    final forward = delta.dy / (scale * math.sin(pitch));
+    return Offset(c * side + s * forward, -s * side + c * forward) / 4.8;
+  }
+}
+
+Offset _location(RoomDrawer d) => (d.position - const Offset(.5, .5)) * 4.8;
+
+class RoomScene extends StatefulWidget {
+  const RoomScene({
+    super.key,
+    required this.drawers,
+    required this.dark,
+    required this.onDrawer,
+    this.onMove,
+    this.onEdit,
+    this.focusIndex,
+    this.focus = 0,
+    this.open = 0,
+  });
+  final List<RoomDrawer> drawers;
+  final bool dark;
+  final ValueChanged<int> onDrawer;
+  final void Function(int, Offset)? onMove;
+  final VoidCallback? onEdit;
+  final int? focusIndex;
+  final double focus, open;
+
+  @override
+  State<RoomScene> createState() => RoomSceneState();
+}
+
+class RoomSceneState extends State<RoomScene> {
+  double yaw = .65, pitch = .52, zoom = 1, initialZoom = 1;
+  void reset() => setState(() {
+    yaw = .65;
+    pitch = .52;
+    zoom = 1;
+  });
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 396 / 374,
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final f = widget.focus;
+        final selected = widget.focusIndex;
+        final target = selected != null && selected < widget.drawers.length
+            ? _location(widget.drawers[selected]) * f
+            : Offset.zero;
+        final cam = _Camera(
+          bounds.biggest,
+          yaw * (1 - f),
+          pitch * (1 - f) + .14 * f,
+          zoom * (1 - f) + 2.7 * f,
+          target,
+        );
+        final order = List.generate(widget.drawers.length, (i) => i)
+          ..sort((a, b) {
+            final p = _location(widget.drawers[a]),
+                q = _location(widget.drawers[b]);
+            return cam.depth(p.dx, p.dy).compareTo(cam.depth(q.dx, q.dy));
+          });
+        return ClipRect(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: widget.onEdit,
+            onScaleStart: (_) => initialZoom = zoom,
+            onScaleUpdate: (event) => setState(() {
+              if (event.pointerCount > 1) {
+                zoom = (initialZoom * event.scale).clamp(.8, 1.65);
+              } else {
+                yaw = (yaw + event.focalPointDelta.dx / 120) % (2 * math.pi);
+                if (yaw > math.pi) yaw -= 2 * math.pi;
+                pitch = (pitch + event.focalPointDelta.dy / 220).clamp(
+                  .23,
+                  .95,
+                );
+              }
+            }),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(
+                  painter: _RoomPainter(
+                    cam,
+                    widget.drawers,
+                    widget.dark,
+                    selected,
+                    widget.open,
+                  ),
+                ),
+                if (f == 0)
+                  for (final i in order)
+                    Builder(
+                      builder: (context) {
+                        final pos = _location(widget.drawers[i]);
+                        final anchor = cam.project(pos.dx, .78, pos.dy);
+                        final w = math.max(62.0, cam.scale * 1.85);
+                        final h = math.max(52.0, cam.scale * 1.95);
+                        return Positioned(
+                          left: anchor.dx - w / 2,
+                          top: anchor.dy - h / 2,
+                          width: w,
+                          height: h,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => widget.onDrawer(i),
+                            onPanUpdate: widget.onMove == null
+                                ? null
+                                : (d) => widget.onMove!(
+                                    i,
+                                    cam.floorDelta(d.delta),
+                                  ),
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface
+                                      .withValues(alpha: .88),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                  ),
+                                  child: Text(
+                                    '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _RoomPainter extends CustomPainter {
+  _RoomPainter(this.cam, this.drawers, this.dark, this.selected, this.open);
+  final _Camera cam;
+  final List<RoomDrawer> drawers;
+  final bool dark;
+  final int? selected;
+  final double open;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final blue = dark ? const Color(0xffb7d991) : const Color(0xff779cca);
+    final pink = dark ? const Color(0xffcbd898) : const Color(0xffd49ebd);
+    final rim = dark ? const Color(0xffcfefaf) : const Color(0xff6984a8);
+    final p = cam.project;
+    void polygon(List<Offset> points, Color color, {bool outline = true}) {
+      final path = Path()..addPolygon(points, true);
+      canvas.drawPath(path, Paint()..color = color);
+      if (outline)
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = rim.withValues(alpha: .48)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = .85
+            ..strokeJoin = StrokeJoin.round,
+        );
+    }
+
+    void line(Offset a, Offset b, double alpha) => canvas.drawLine(
+      a,
+      b,
+      Paint()
+        ..color = rim.withValues(alpha: alpha)
+        ..strokeWidth = .8,
+    );
+    polygon([
+      p(-3, 0, -3),
+      p(3, 0, -3),
+      p(3, 0, 3),
+      p(-3, 0, 3),
+    ], blue.withValues(alpha: .17));
+    for (var i = -6; i <= 6; i++) {
+      final t = i / 2;
+      line(p(t, 0, -3), p(t, 0, 3), .28);
+      line(p(-3, 0, t), p(3, 0, t), .28);
+    }
+    // Near walls disappear so the camera can orbit inside the cutaway.
+    for (final xWall in [true, false]) {
+      if ((xWall ? cam.s : cam.c) < 0) continue;
+      Offset wall(double t, double h) => xWall ? p(-3, h, t) : p(t, h, -3);
+      polygon([
+        wall(-3, 0),
+        wall(3, 0),
+        wall(3, 2.6),
+        wall(-3, 2.6),
+      ], blue.withValues(alpha: .10));
+      for (var i = -5; i < 6; i++) {
+        line(wall(i / 2, 0), wall(i / 2, 2.6), .19);
+      }
+      for (var i = 1; i < 6; i++) {
+        line(wall(-3, i * .45), wall(3, i * .45), .19);
+      }
+    }
+
+    final solids = <({double depth, void Function() draw})>[];
+    // Extrude rounded footprints into furniture with a top and curved sides.
+    void solid(
+      double x,
+      double y,
+      double z,
+      double w,
+      double h,
+      double d,
+      Color tint,
+    ) {
+      final radius = math.min(w, d) * .19;
+      final ring = <Offset>[];
+      for (var corner = 0; corner < 4; corner++) {
+        final cx = x + (corner == 0 || corner == 3 ? 1 : -1) * (w / 2 - radius);
+        final cz = z + (corner < 2 ? 1 : -1) * (d / 2 - radius);
+        for (var step = 0; step <= 5; step++) {
+          final angle = (corner + step / 5) * math.pi / 2;
+          ring.add(
+            Offset(
+              cx + radius * math.cos(angle),
+              cz + radius * math.sin(angle),
+            ),
+          );
+        }
+      }
+      solids.add((
+        depth: cam.depth(x, z) * math.cos(cam.pitch) + y * math.sin(cam.pitch),
+        draw: () {
+          final top = [for (final v in ring) p(v.dx, y + h, v.dy)];
+          final bottom = [for (final v in ring) p(v.dx, y, v.dy)];
+          for (var i = 0; i < ring.length; i++) {
+            final j = (i + 1) % ring.length, edge = ring[j] - ring[i];
+            final light = (edge.dy * cam.s - edge.dx * cam.c) / edge.distance;
+            if (light <= 0) continue;
+            polygon(
+              [bottom[i], bottom[j], top[j], top[i]],
+              tint.withValues(alpha: .32 + .26 * light),
+              outline: false,
+            );
+            line(bottom[i], bottom[j], .62);
+            if (edge.distance > .35) {
+              for (final t in [.25, .5, .75]) {
+                line(
+                  Offset.lerp(bottom[i], bottom[j], t)!,
+                  Offset.lerp(top[i], top[j], t)!,
+                  .25,
+                );
+              }
+              line(
+                Offset.lerp(bottom[i], top[i], .5)!,
+                Offset.lerp(bottom[j], top[j], .5)!,
+                .25,
+              );
+            }
+          }
+          polygon(
+            top,
+            Color.lerp(
+              tint,
+              Colors.white,
+              dark ? .08 : .40,
+            )!.withValues(alpha: .64),
+          );
+        },
+      ));
+    }
+
+    solid(1.1, 0, -1.1, 2.05, .48, 3.0, blue);
+    solid(1.1, .48, -1.1, 2.0, .28, 2.95, pink);
+    solid(1.1, .76, -2.13, 1.32, .19, .65, blue);
+    for (final x in [-2.45, -.95]) {
+      for (final z in [-2.4, -1.68]) {
+        solid(x, 0, z, .14, 1.05, .14, blue);
+      }
+    }
+    solid(-1.7, 1.05, -2.04, 1.92, .18, 1.05, blue);
+    for (final (i, drawer) in drawers.indexed) {
+      final v = _location(drawer);
+      solid(v.dx, 0, v.dy, 1.1, 1.22, .97, blue);
+      for (var row = 0; row < 3; row++) {
+        final slide = row == 2 && i == selected ? open * .48 : 0.0;
+        solid(
+          v.dx,
+          .09 + row * .37,
+          v.dy + .43 + slide / 2,
+          .98,
+          .32,
+          .2 + slide,
+          pink,
+        );
+        solid(v.dx, .22 + row * .37, v.dy + .56 + slide, .31, .055, .07, blue);
+      }
+    }
+    solids.sort((a, b) => a.depth.compareTo(b.depth));
+    for (final s in solids) {
+      s.draw();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RoomPainter old) => true;
+}

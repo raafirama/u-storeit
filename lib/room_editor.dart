@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+
+import 'room_scene.dart';
 
 import 'name_dialog.dart';
 import 'room_drawer.dart';
@@ -9,12 +10,12 @@ class RoomEditor extends StatefulWidget {
     super.key,
     required this.name,
     required this.drawers,
-    required this.asset,
+    required this.dark,
     required this.onSave,
   });
   final String name;
   final List<RoomDrawer> drawers;
-  final String asset;
+  final bool dark;
   final Future<bool> Function(String, List<RoomDrawer>) onSave;
 
   @override
@@ -101,34 +102,23 @@ class _RoomEditorState extends State<RoomEditor> {
                   },
                 ),
               ),
-              AspectRatio(
-                aspectRatio: 396 / 374,
-                child: LayoutBuilder(
-                  builder: (context, bounds) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      SvgPicture.asset(widget.asset),
-                      for (var i = 0; i < drawers.length; i++)
-                        DrawerPiece(
-                          drawer: drawers[i],
-                          asset: widget.asset,
-                          bounds: bounds.biggest,
-                          onTap: () => editDrawer(i),
-                          onDrag: (delta) => setState(() {
-                            final d = drawers[i];
-                            final pos = d.position + delta;
-                            drawers[i] = RoomDrawer(
-                              d.name,
-                              Offset(pos.dx.clamp(0, 1), pos.dy.clamp(0, 1)),
-                              d.items,
-                            );
-                          }),
-                        ),
-                    ],
-                  ),
-                ),
+              RoomScene(
+                drawers: drawers,
+                dark: widget.dark,
+                onDrawer: editDrawer,
+                onMove: (i, delta) => setState(() {
+                  final d = drawers[i];
+                  final pos = d.position + delta;
+                  drawers[i] = RoomDrawer(
+                    d.name,
+                    Offset(pos.dx.clamp(0, 1), pos.dy.clamp(0, 1)),
+                    d.items,
+                  );
+                }),
               ),
-              const Text('Drag a drawer to move it. Tap it to rename.'),
+              const Text(
+                'Drag the floor to orbit. Drag a drawer to move it, or tap to rename.',
+              ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: () => editDrawer(),

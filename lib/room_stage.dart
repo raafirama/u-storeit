@@ -1,7 +1,8 @@
-import 'dart:ui' show lerpDouble;
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+
+import 'room_scene.dart';
 
 import 'name_dialog.dart';
 import 'room_drawer.dart';
@@ -9,14 +10,12 @@ import 'room_drawer.dart';
 class RoomStage extends StatefulWidget {
   const RoomStage({
     super.key,
-    required this.asset,
     required this.dark,
     required this.drawers,
     required this.onEdit,
     required this.onUpdateItem,
   });
 
-  final String asset;
   final bool dark;
   final List<RoomDrawer> drawers;
   final VoidCallback onEdit;
@@ -33,15 +32,10 @@ class RoomStageState extends State<RoomStage>
     vsync: this,
     duration: const Duration(milliseconds: 760),
   );
-  double _angle = 0;
-  double _zoom = 1;
-  double _startZoom = 1;
+  final _sceneKey = GlobalKey<RoomSceneState>();
+  int? _selected;
   bool _busy = false;
-
-  void reset() => setState(() {
-    _angle = 0;
-    _zoom = 1;
-  });
+  void reset() => _sceneKey.currentState?.reset();
 
   @override
   void dispose() {
@@ -53,7 +47,10 @@ class RoomStageState extends State<RoomStage>
     if (_busy) return;
     final drawer = widget.drawers[drawerIndex];
     final update = widget.onUpdateItem;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _selected = drawerIndex;
+    });
     try {
       if (!MediaQuery.disableAnimationsOf(context)) {
         await _opening.forward().orCancel;
@@ -78,180 +75,39 @@ class RoomStageState extends State<RoomStage>
     } finally {
       if (mounted) {
         _opening.reset();
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _selected = null;
+        });
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 396 / 374,
-    child: LayoutBuilder(
-      builder: (context, bounds) {
-        final width = bounds.maxWidth;
-        final height = bounds.maxHeight;
-        final glass = widget.dark
-            ? const Color(0xffddebcb)
-            : const Color(0xdfffffff);
-        return ClipRect(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onLongPress: _busy ? null : widget.onEdit,
-            onScaleStart: _busy ? null : (_) => _startZoom = _zoom,
-            onScaleUpdate: _busy
-                ? null
-                : (details) {
-                    setState(() {
-                      if (details.pointerCount > 1) {
-                        _zoom = (_startZoom * details.scale).clamp(0.8, 1.45);
-                      } else {
-                        _angle = (_angle + details.focalPointDelta.dx / 240)
-                            .clamp(-0.45, 0.45);
-                      }
-                    });
-                  },
-            child: AnimatedBuilder(
-              animation: _opening,
-              builder: (context, child) {
-                final focus = const Interval(
-                  0,
-                  0.64,
-                  curve: Curves.easeInOut,
-                ).transform(_opening.value);
-                final open = const Interval(
-                  0.55,
-                  1,
-                  curve: Curves.easeOutBack,
-                ).transform(_opening.value);
-                final tilt = Matrix4.identity()
-                  ..setEntry(3, 2, 0.001)
-                  ..rotateY(_angle * (1 - focus));
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Transform.translate(
-                      offset: Offset(
-                        width * .16 * focus,
-                        -height * .07 * focus,
-                      ),
-                      child: Transform(
-                        alignment: Alignment.center,
-                        transform: tilt,
-                        child: Transform.scale(
-                          scale: lerpDouble(_zoom, 1.55, focus)!,
-                          child: Opacity(
-                            opacity: 1 - focus,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                SvgPicture.asset(
-                                  widget.asset,
-                                  excludeFromSemantics: true,
-                                ),
-                                for (var i = 0; i < widget.drawers.length; i++)
-                                  DrawerPiece(
-                                    drawer: widget.drawers[i],
-                                    asset: widget.asset,
-                                    bounds: bounds.biggest,
-                                    onTap: _busy ? null : () => _open(i),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (focus > 0)
-                      IgnorePointer(
-                        child: Opacity(
-                          opacity: focus,
-                          child: Center(
-                            child: Transform.scale(
-                              scale: lerpDouble(.68, 1, focus)!,
-                              child: _FrontDrawer(open: open, glass: glass),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        );
-      },
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _opening,
+    builder: (context, _) => IgnorePointer(
+      ignoring: _busy,
+      child: RoomScene(
+        key: _sceneKey,
+        drawers: widget.drawers,
+        dark: widget.dark,
+        onEdit: widget.onEdit,
+        onDrawer: _open,
+        focusIndex: _selected,
+        focus: const Interval(
+          0,
+          .7,
+          curve: Curves.easeInOut,
+        ).transform(_opening.value),
+        open: const Interval(
+          .58,
+          1,
+          curve: Curves.easeOutBack,
+        ).transform(_opening.value),
+      ),
     ),
   );
-}
-
-class _FrontDrawer extends StatelessWidget {
-  const _FrontDrawer({required this.open, required this.glass});
-
-  final double open;
-  final Color glass;
-
-  @override
-  Widget build(BuildContext context) {
-    final rim = Theme.of(context).colorScheme.primary;
-    return SizedBox(
-      width: 154,
-      height: 160,
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: rim.withValues(alpha: .75)),
-              color: glass.withValues(alpha: .43),
-            ),
-          ),
-          for (var index = 2; index >= 0; index--)
-            Positioned(
-              left: 10,
-              right: 10,
-              top: 12 + index * 46 + (index == 0 ? open * 17 : 0),
-              child: Container(
-                height: 42,
-                decoration: BoxDecoration(
-                  color: glass,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: rim.withValues(alpha: .55)),
-                  boxShadow: index == 0 && open > 0
-                      ? [
-                          BoxShadow(
-                            color: rim.withValues(alpha: .3),
-                            blurRadius: 12,
-                            offset: const Offset(0, 5),
-                          ),
-                        ]
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: Container(
-                  width: 25,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: rim,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-            ),
-          if (open > .4)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: Icon(
-                Icons.auto_awesome,
-                color: rim.withValues(alpha: open.clamp(0.0, 1.0)),
-                size: 24,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _BubbleInventory extends StatefulWidget {
@@ -273,7 +129,28 @@ class _BubbleInventory extends StatefulWidget {
 
 enum _ItemAction { edit, delete }
 
-class _BubbleInventoryState extends State<_BubbleInventory> {
+class _BubbleInventoryState extends State<_BubbleInventory>
+    with SingleTickerProviderStateMixin {
+  late final _drift = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || widget.items.isEmpty) {
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _drift.dispose();
+    super.dispose();
+  }
+
   late final _items = List.of(widget.items);
   bool _managingItem = false;
 
@@ -357,22 +234,36 @@ class _BubbleInventoryState extends State<_BubbleInventory> {
           Expanded(
             child: _items.isEmpty
                 ? const Center(child: Text('This drawer is empty.'))
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 10,
-                      runSpacing: 12,
-                      children: [
-                        for (final (index, item) in _items.indexed)
-                          _ItemBubble(
-                            item: item,
-                            index: index,
-                            dark: widget.dark,
-                            onTap: () => _manageItem(index),
-                          ),
-                      ],
+                : GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 144,
+                          mainAxisExtent: 124,
+                        ),
+                    itemCount: _items.length,
+                    itemBuilder: (context, index) => AnimatedBuilder(
+                      animation: _drift,
+                      builder: (context, child) {
+                        final phase = _drift.value * 2 * math.pi;
+                        final seed = index * 2.4;
+                        final drift = MediaQuery.disableAnimationsOf(context)
+                            ? Offset.zero
+                            : Offset(
+                                10 * math.sin(phase + seed) +
+                                    3 * math.sin(2 * phase + seed),
+                                14 * math.cos(phase * (1 + index % 2) + seed),
+                              );
+                        return Transform.translate(offset: drift, child: child);
+                      },
+                      child: Center(
+                        child: _ItemBubble(
+                          item: _items[index],
+                          index: index,
+                          dark: widget.dark,
+                          onTap: () => _manageItem(index),
+                        ),
+                      ),
                     ),
                   ),
           ),
