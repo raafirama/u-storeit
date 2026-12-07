@@ -43,7 +43,6 @@ class RoomScene extends StatefulWidget {
     required this.dark,
     required this.onDrawer,
     this.onMove,
-    this.onDrop,
     this.onEdit,
     this.focusIndex,
     this.focus = 0,
@@ -53,7 +52,6 @@ class RoomScene extends StatefulWidget {
   final bool dark;
   final ValueChanged<int> onDrawer;
   final void Function(int, Offset)? onMove;
-  final ValueChanged<int>? onDrop;
   final VoidCallback? onEdit;
   final int? focusIndex;
   final double focus, open;
@@ -64,6 +62,26 @@ class RoomScene extends StatefulWidget {
 
 class RoomSceneState extends State<RoomScene> {
   double yaw = .65, pitch = .52, zoom = 1, initialZoom = 1;
+  int? movingIndex;
+  Offset rawPosition = Offset.zero;
+
+  Offset? floorPosition(Offset global) {
+    final box = context.findRenderObject() as RenderBox;
+    final point = box.globalToLocal(global);
+    final camera = _Camera(box.size, yaw, pitch, zoom, Offset.zero);
+    final pos =
+        const Offset(.5, .5) +
+        camera.floorDelta(point - camera.project(0, 0, 0));
+    if (!(Offset.zero & box.size).contains(point) ||
+        pos.dx < -.125 ||
+        pos.dy < -.125 ||
+        pos.dx > 1.125 ||
+        pos.dy > 1.125) {
+      return null;
+    }
+    return pos;
+  }
+
   void reset() => setState(() {
     yaw = .65;
     pitch = .52;
@@ -102,7 +120,7 @@ class RoomSceneState extends State<RoomScene> {
                 ) {
                   setState(
                     () => zoom = (zoom * math.exp(-event.scrollDelta.dy * .002))
-                        .clamp(.8, 1.65),
+                        .clamp(.6, 2.5),
                   );
                 });
               }
@@ -111,10 +129,22 @@ class RoomSceneState extends State<RoomScene> {
               behavior: HitTestBehavior.opaque,
               onLongPress: widget.onEdit,
               trackpadScrollCausesScale: true,
-              onScaleStart: (_) => initialZoom = zoom,
+              dragStartBehavior: DragStartBehavior.down,
+              onScaleStart: (event) {
+                initialZoom = zoom;
+                if (event.pointerCount > 1) movingIndex = null;
+                if (movingIndex case final i?) {
+                  rawPosition = widget.drawers[i].position;
+                }
+              },
+              onScaleEnd: (_) => movingIndex = null,
               onScaleUpdate: (event) => setState(() {
                 if (event.pointerCount > 1 || event.scale != 1) {
-                  zoom = (initialZoom * event.scale).clamp(.8, 1.65);
+                  movingIndex = null;
+                  zoom = (initialZoom * event.scale).clamp(.6, 2.5);
+                } else if (movingIndex case final i?) {
+                  rawPosition += cam.floorDelta(event.focalPointDelta);
+                  widget.onMove?.call(i, rawPosition);
                 } else {
                   yaw = (yaw + event.focalPointDelta.dx / 120) % (2 * math.pi);
                   if (yaw > math.pi) yaw -= 2 * math.pi;
@@ -141,6 +171,7 @@ class RoomSceneState extends State<RoomScene> {
                   if (f == 0)
                     for (final i in order)
                       Builder(
+                        key: ValueKey(i),
                         builder: (context) {
                           final pos = _location(widget.drawers[i]);
                           final anchor = cam.project(pos.dx, .78, pos.dy);
@@ -154,32 +185,32 @@ class RoomSceneState extends State<RoomScene> {
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => widget.onDrawer(i),
-                              onPanEnd: widget.onMove == null
-                                  ? null
-                                  : (_) => widget.onDrop?.call(i),
-                              onPanUpdate: widget.onMove == null
-                                  ? null
-                                  : (d) => widget.onMove!(
-                                      i,
-                                      cam.floorDelta(d.delta),
+                              child: Listener(
+                                onPointerDown: (event) {
+                                  if (widget.onMove != null) movingIndex = i;
+                                },
+                                onPointerUp: (_) => movingIndex = null,
+                                onPointerCancel: (_) => movingIndex = null,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .surface
+                                          .withValues(alpha: .88),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.surface
-                                        .withValues(alpha: .88),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                    ),
-                                    child: Text(
-                                      '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                      ),
+                                      child: Text(
+                                        '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -201,19 +232,23 @@ class RoomSceneState extends State<RoomScene> {
                             IconButton(
                               tooltip: 'Zoom out',
                               icon: const Icon(Icons.remove),
-                              onPressed: zoom <= .8
+                              onPressed: zoom <= .6
                                   ? null
                                   : () => setState(
-                                      () => zoom = (zoom - .2).clamp(.8, 1.65),
+                                      () => zoom = (zoom - .2).clamp(.6, 2.5),
                                     ),
+                            ),
+                            Text(
+                              '${(zoom * 100).round()}%',
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
                             IconButton(
                               tooltip: 'Zoom in',
                               icon: const Icon(Icons.add),
-                              onPressed: zoom >= 1.65
+                              onPressed: zoom >= 2.5
                                   ? null
                                   : () => setState(
-                                      () => zoom = (zoom + .2).clamp(.8, 1.65),
+                                      () => zoom = (zoom + .2).clamp(.6, 2.5),
                                     ),
                             ),
                           ],

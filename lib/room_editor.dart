@@ -29,46 +29,82 @@ class _RoomEditorState extends State<RoomEditor> {
   late String name = widget.name;
   bool saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) catalog();
-    });
+  bool catalogOpen = true;
+  bool gridLocked = true;
+  final sceneKey = GlobalKey<RoomSceneState>();
+  RoomDrawer? preview;
+
+  Offset constrainPosition(Offset raw) {
+    final p = Offset(raw.dx.clamp(0, 1), raw.dy.clamp(0, 1));
+    if (!gridLocked) return p;
+    return Offset((p.dx * 8).round() / 8, (p.dy * 8).round() / 8);
   }
 
-  bool gridLocked = true;
-  Offset snap(Offset p) =>
-      Offset((p.dx * 8).round() / 8, (p.dy * 8).round() / 8);
-  Future<void> catalog() async {
-    final kind = await showModalBottomSheet<Furniture>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const FurnitureCatalog(),
+  RoomDrawer? candidate(DragTargetDetails<Furniture> details) {
+    final p = sceneKey.currentState?.floorPosition(details.offset);
+    if (p == null) return null;
+    return RoomDrawer(
+      details.data.label,
+      constrainPosition(p),
+      [],
+      details.data,
     );
-    if (!mounted || kind == null) return;
-    final name = await showNameDialog(
-      context,
-      'Add ${kind.label.toLowerCase()}',
-      'Name',
-      'Add',
-      initial: kind.label,
-    );
-    if (!mounted || name == null) return;
-    final cells = [
-      for (var z in [3, 6, 1, 4, 7, 2, 5, 0, 8])
-        for (var x in [4, 7, 1, 5, 2, 6, 3, 0, 8]) Offset(x / 8, z / 8),
-    ];
-    final position = cells.firstWhere(
-      (p) => drawers.every((d) => (d.position - p).distance > .23),
-      orElse: () => cells.firstWhere(
-        (p) => drawers.every((d) => snap(d.position) != p),
-        orElse: () => cells.first,
-      ),
-    );
-    setState(() => drawers.add(RoomDrawer(name, position, [], kind)));
   }
+
+  Future<void> place(DragTargetDetails<Furniture> details) async {
+    final piece = candidate(details);
+    setState(() {
+      preview = null;
+      if (piece != null) drawers.add(piece);
+    });
+    if (piece == null) return;
+    // Present the naming prompt after the placed piece has been drawn.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final result = await showNameDialog(
+      context,
+      'Name ${piece.kind.label.toLowerCase()}',
+      'Name',
+      'Save',
+      initial: piece.name,
+    );
+    if (mounted && result != null) {
+      setState(
+        () => drawers[drawers.indexOf(piece)] = RoomDrawer(
+          result,
+          piece.position,
+          piece.items,
+          piece.kind,
+        ),
+      );
+    }
+  }
+
+  Widget room() => DragTarget<Furniture>(
+    onWillAcceptWithDetails: (_) => !saving,
+    onMove: (details) {
+      final next = candidate(details);
+      if (next?.position != preview?.position || next?.kind != preview?.kind) {
+        setState(() => preview = next);
+      }
+    },
+    onLeave: (_) {
+      if (preview != null) setState(() => preview = null);
+    },
+    onAcceptWithDetails: place,
+    builder: (context, _, _) => RoomScene(
+      key: sceneKey,
+      drawers: [...drawers, ?preview],
+      dark: widget.dark,
+      onDrawer: editDrawer,
+      onMove: (i, raw) {
+        final d = drawers[i], p = constrainPosition(raw);
+        if (p != d.position) {
+          setState(() => drawers[i] = RoomDrawer(d.name, p, d.items, d.kind));
+        }
+      },
+    ),
+  );
 
   Future<void> editDrawer(int index) async {
     final d = drawers[index];
@@ -111,69 +147,72 @@ class _RoomEditorState extends State<RoomEditor> {
       body: SafeArea(
         child: AbsorbPointer(
           absorbing: saving,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              ListTile(
-                title: Text(name),
-                trailing: IconButton(
-                  tooltip: 'Rename room',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () async {
-                    final result = await showNameDialog(
-                      context,
-                      'Rename room',
-                      'Room name',
-                      'Save',
-                      initial: name,
-                    );
-                    if (mounted && result != null) {
-                      setState(() => name = result);
-                    }
-                  },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Rename room',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () async {
+                        final result = await showNameDialog(
+                          context,
+                          'Rename room',
+                          'Room name',
+                          'Save',
+                          initial: name,
+                        );
+                        if (mounted && result != null) {
+                          setState(() => name = result);
+                        }
+                      },
+                    ),
+                    const Text('Snap to grid'),
+                    Switch(
+                      value: gridLocked,
+                      onChanged: (v) => setState(() => gridLocked = v),
+                    ),
+                  ],
                 ),
-              ),
-              RoomScene(
-                drawers: List.of(drawers),
-                dark: widget.dark,
-                onDrawer: editDrawer,
-                onDrop: (i) {
-                  if (gridLocked) {
-                    setState(() {
-                      final d = drawers[i];
-                      drawers[i] = RoomDrawer(
-                        d.name,
-                        snap(d.position),
-                        d.items,
-                        d.kind,
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final horizontal =
+                          bounds.maxWidth > bounds.maxHeight * 1.3;
+                      final panel = FurnitureCatalog(
+                        onClose: () => setState(() => catalogOpen = false),
                       );
-                    });
-                  }
-                },
-                onMove: (i, delta) => setState(() {
-                  final d = drawers[i];
-                  final pos = d.position + delta;
-                  drawers[i] = RoomDrawer(
-                    d.name,
-                    Offset(pos.dx.clamp(0, 1), pos.dy.clamp(0, 1)),
-                    d.items,
-                    d.kind,
-                  );
-                }),
-              ),
-              const Text('Drag furniture to move it. Tap to rename.'),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                title: const Text('Snap to grid'),
-                value: gridLocked,
-                onChanged: (v) => setState(() => gridLocked = v),
-              ),
-              OutlinedButton.icon(
-                onPressed: catalog,
-                icon: const Icon(Icons.add),
-                label: const Text('Add furniture'),
-              ),
-            ],
+                      return Flex(
+                        direction: horizontal ? Axis.horizontal : Axis.vertical,
+                        children: [
+                          Expanded(flex: 3, child: Center(child: room())),
+                          if (catalogOpen) Expanded(flex: 2, child: panel),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (catalogOpen)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Text('Drag furniture onto the floor to place it.'),
+                  )
+                else
+                  TextButton.icon(
+                    onPressed: () => setState(() => catalogOpen = true),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add furniture'),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

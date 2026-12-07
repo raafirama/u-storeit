@@ -4,7 +4,9 @@ import 'furniture.dart';
 import 'room_scene.dart';
 
 class FurnitureCatalog extends StatefulWidget {
-  const FurnitureCatalog({super.key});
+  const FurnitureCatalog({super.key, required this.onClose});
+  final VoidCallback onClose;
+
   @override
   State<FurnitureCatalog> createState() => _FurnitureCatalogState();
 }
@@ -16,79 +18,89 @@ class _FurnitureCatalogState extends State<FurnitureCatalog> {
     final choices = Furniture.values.where(
       (f) => f.label.toLowerCase().contains(term.trim().toLowerCase()),
     );
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 12,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return Column(
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Furniture',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+            Expanded(
+              child: TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Search furniture',
                 ),
-                IconButton(
-                  tooltip: 'Close catalog',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            TextField(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Search furniture',
+                onChanged: (v) => setState(() => term = v),
               ),
-              onChanged: (v) => setState(() => term = v),
             ),
-            const SizedBox(height: 12),
-            Flexible(
-              child: choices.isEmpty
-                  ? const ListTile(title: Text('No furniture found'))
-                  : GridView.extent(
-                      maxCrossAxisExtent: 138,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      mainAxisExtent: 108,
-                      shrinkWrap: true,
-                      children: [
-                        for (final f in choices)
-                          Material(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(18),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => Navigator.pop(context, f),
-                              child: Column(
-                                children: [
-                                  Expanded(child: FurnitureThumbnail(kind: f)),
-                                  Text(
-                                    f.label,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelMedium,
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+            IconButton(
+              tooltip: 'Close catalog',
+              onPressed: widget.onClose,
+              icon: const Icon(Icons.close),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: choices.isEmpty
+              ? const Center(child: Text('No furniture found'))
+              : SingleChildScrollView(
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final columns = (bounds.maxWidth / 92).floor().clamp(
+                        1,
+                        6,
+                      );
+                      final width =
+                          (bounds.maxWidth - (columns - 1) * 6) / columns;
+                      return Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final f in choices)
+                            Draggable<Furniture>(
+                              data: f,
+                              dragAnchorStrategy: pointerDragAnchorStrategy,
+                              onDragStarted: () =>
+                                  FocusManager.instance.primaryFocus?.unfocus(),
+                              feedback: Transform.translate(
+                                offset: const Offset(-32, -56),
+                                child: SizedBox(
+                                  width: 64,
+                                  height: 56,
+                                  child: FurnitureThumbnail(kind: f),
+                                ),
+                              ),
+                              child: SizedBox(
+                                width: width,
+                                height: 78,
+                                child: Material(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHigh,
+                                  borderRadius: BorderRadius.circular(15),
+                                  child: Column(
+                                    children: [
+                                      Expanded(
+                                        child: FurnitureThumbnail(kind: f),
+                                      ),
+                                      Text(
+                                        f.label,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelMedium,
+                                      ),
+                                      const SizedBox(height: 4),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

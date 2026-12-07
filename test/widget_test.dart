@@ -58,6 +58,30 @@ void main() {
     expect(state.zoom, greaterThan(beforePinch));
   });
 
+  testWidgets(
+    'pinching over furniture zooms the editor without moving the piece',
+    (tester) async {
+      await start(tester);
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      final scene = find.byType(RoomScene).hitTestable();
+      final state = tester.state<RoomSceneState>(scene);
+      final before = tester.widget<RoomScene>(scene).drawers.first.position;
+      final center = tester.getCenter(find.text('Drawer · 8').hitTestable());
+      final left = await tester.startGesture(center - const Offset(8, 0));
+      final right = await tester.startGesture(center + const Offset(8, 0));
+      for (var i = 0; i < 5; i++) {
+        await left.moveBy(const Offset(-5, 0));
+        await right.moveBy(const Offset(5, 0));
+        await tester.pump();
+      }
+      await left.up();
+      await right.up();
+      expect(state.zoom, greaterThan(1.2));
+      expect(tester.widget<RoomScene>(scene).drawers.first.position, before);
+    },
+  );
+
   testWidgets('search reaches matching rooms across profiles from Home', (
     tester,
   ) async {
@@ -118,19 +142,50 @@ void main() {
 
       await tapText('Edit');
       expect(find.byType(FurnitureThumbnail), findsNWidgets(6));
+      final editorScene = find.byType(RoomScene).hitTestable();
+      final originalX = tester
+          .getCenter(find.text('Drawer · 1').hitTestable())
+          .dx;
+      await tester.tap(find.byTooltip('Zoom in').hitTestable());
+      await tester.pump();
+      expect(find.text('120%').hitTestable(), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Drawer · 1').hitTestable()).dx,
+        lessThan(originalX),
+      );
+      await tester.tap(find.byTooltip('Zoom out').hitTestable());
+      await tester.pump();
+      expect(editorScene, findsOneWidget);
       await tester.enterText(find.byType(TextField), 'shel');
       await tester.pumpAndSettle();
       expect(find.text('Desk'), findsNothing);
-      await tapText('Shelf');
+      final scene = find.byType(RoomScene).hitTestable();
+      final floor = tester.getCenter(scene) + const Offset(10, 40);
+      final shelf = find.text('Shelf');
+      final tileDrag = await tester.startGesture(tester.getCenter(shelf));
+      await tileDrag.moveBy(const Offset(0, -22));
+      await tileDrag.moveTo(floor);
+      await tester.pump();
+      expect(find.text('Shelf · 0'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await tileDrag.up();
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Bedside');
-      await tapText('Add');
+      await tapText('Save');
       final piece = find.text('Bedside · 0').hitTestable();
       final before = tester.getCenter(piece);
-      await tester.drag(piece, const Offset(55, -35));
-      await tester.pumpAndSettle();
+      final move = await tester.startGesture(before);
+      for (var k = 0; k < 10; k++) {
+        await move.moveBy(const Offset(5, -2));
+        await tester.pump();
+      }
+      final placed = tester.widget<RoomScene>(scene).drawers.last.position;
+      expect(placed.dx * 8, (placed.dx * 8).roundToDouble());
+      expect(placed.dy * 8, (placed.dy * 8).roundToDouble());
       final moved = tester.getCenter(piece);
       expect(moved.dx, greaterThan(before.dx));
-      expect(moved.dy, lessThan(before.dy));
+      await move.up();
+      await tester.pumpAndSettle();
       await tapText('Done');
       await tapText('Add item');
       await tapText('Bedside');
@@ -141,8 +196,6 @@ void main() {
       await tester.pumpWidget(const MyApp());
       await tester.pumpAndSettle();
       await tapText('Edit');
-      await tester.tap(find.byTooltip('Close catalog'));
-      await tester.pumpAndSettle();
       expect(tester.getCenter(find.text('Bedside · 1').hitTestable()), moved);
       await tapText('Done');
       await tapText('Bedside · 1');
