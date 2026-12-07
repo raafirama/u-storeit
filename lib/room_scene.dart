@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'room_drawer.dart';
@@ -92,87 +94,134 @@ class RoomSceneState extends State<RoomScene> {
             return cam.depth(p.dx, p.dy).compareTo(cam.depth(q.dx, q.dy));
           });
         return ClipRect(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onLongPress: widget.onEdit,
-            onScaleStart: (_) => initialZoom = zoom,
-            onScaleUpdate: (event) => setState(() {
-              if (event.pointerCount > 1) {
-                zoom = (initialZoom * event.scale).clamp(.8, 1.65);
-              } else {
-                yaw = (yaw + event.focalPointDelta.dx / 120) % (2 * math.pi);
-                if (yaw > math.pi) yaw -= 2 * math.pi;
-                pitch = (pitch + event.focalPointDelta.dy / 220).clamp(
-                  .23,
-                  .95,
-                );
+          child: Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+                GestureBinding.instance.pointerSignalResolver.register(event, (
+                  _,
+                ) {
+                  setState(
+                    () => zoom = (zoom * math.exp(-event.scrollDelta.dy * .002))
+                        .clamp(.8, 1.65),
+                  );
+                });
               }
-            }),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _RoomPainter(
-                      cam,
-                      widget.drawers,
-                      widget.dark,
-                      selected,
-                      widget.open,
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: widget.onEdit,
+              trackpadScrollCausesScale: true,
+              onScaleStart: (_) => initialZoom = zoom,
+              onScaleUpdate: (event) => setState(() {
+                if (event.pointerCount > 1 || event.scale != 1) {
+                  zoom = (initialZoom * event.scale).clamp(.8, 1.65);
+                } else {
+                  yaw = (yaw + event.focalPointDelta.dx / 120) % (2 * math.pi);
+                  if (yaw > math.pi) yaw -= 2 * math.pi;
+                  pitch = (pitch + event.focalPointDelta.dy / 220).clamp(
+                    .23,
+                    .95,
+                  );
+                }
+              }),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _RoomPainter(
+                        cam,
+                        widget.drawers,
+                        widget.dark,
+                        selected,
+                        widget.open,
+                      ),
                     ),
                   ),
-                ),
-                if (f == 0)
-                  for (final i in order)
-                    Builder(
-                      builder: (context) {
-                        final pos = _location(widget.drawers[i]);
-                        final anchor = cam.project(pos.dx, .78, pos.dy);
-                        final w = math.max(62.0, cam.scale * 1.85);
-                        final h = math.max(52.0, cam.scale * 1.95);
-                        return Positioned(
-                          left: anchor.dx - w / 2,
-                          top: anchor.dy - h / 2,
-                          width: w,
-                          height: h,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => widget.onDrawer(i),
-                            onPanEnd: widget.onMove == null
-                                ? null
-                                : (_) => widget.onDrop?.call(i),
-                            onPanUpdate: widget.onMove == null
-                                ? null
-                                : (d) => widget.onMove!(
-                                    i,
-                                    cam.floorDelta(d.delta),
+                  if (f == 0)
+                    for (final i in order)
+                      Builder(
+                        builder: (context) {
+                          final pos = _location(widget.drawers[i]);
+                          final anchor = cam.project(pos.dx, .78, pos.dy);
+                          final w = math.max(62.0, cam.scale * 1.85);
+                          final h = math.max(52.0, cam.scale * 1.95);
+                          return Positioned(
+                            left: anchor.dx - w / 2,
+                            top: anchor.dy - h / 2,
+                            width: w,
+                            height: h,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => widget.onDrawer(i),
+                              onPanEnd: widget.onMove == null
+                                  ? null
+                                  : (_) => widget.onDrop?.call(i),
+                              onPanUpdate: widget.onMove == null
+                                  ? null
+                                  : (d) => widget.onMove!(
+                                      i,
+                                      cam.floorDelta(d.delta),
+                                    ),
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).colorScheme.surface
+                                        .withValues(alpha: .88),
+                                    borderRadius: BorderRadius.circular(10),
                                   ),
-                            child: Align(
-                              alignment: Alignment.bottomCenter,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surface
-                                      .withValues(alpha: .88),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                  ),
-                                  child: Text(
-                                    '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                    ),
+                                    child: Text(
+                                      '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
+                  if (f == 0)
+                    Positioned(
+                      right: 6,
+                      bottom: 4,
+                      child: Material(
+                        borderRadius: BorderRadius.circular(24),
+                        color: Theme.of(context).colorScheme.surface,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Zoom out',
+                              icon: const Icon(Icons.remove),
+                              onPressed: zoom <= .8
+                                  ? null
+                                  : () => setState(
+                                      () => zoom = (zoom - .2).clamp(.8, 1.65),
+                                    ),
+                            ),
+                            IconButton(
+                              tooltip: 'Zoom in',
+                              icon: const Icon(Icons.add),
+                              onPressed: zoom >= 1.65
+                                  ? null
+                                  : () => setState(
+                                      () => zoom = (zoom + .2).clamp(.8, 1.65),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -181,8 +230,40 @@ class RoomSceneState extends State<RoomScene> {
   );
 }
 
+class FurnitureThumbnail extends StatelessWidget {
+  const FurnitureThumbnail({super.key, required this.kind});
+  final Furniture kind;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final camera = _Camera(bounds.biggest, .68, .42, 3.6, Offset.zero);
+      return RepaintBoundary(
+        child: CustomPaint(
+          size: bounds.biggest,
+          painter: _RoomPainter(
+            camera,
+            [RoomDrawer('', const Offset(.5, .5), const [], kind)],
+            Theme.of(context).brightness == Brightness.dark,
+            null,
+            0,
+            thumbnail: true,
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _RoomPainter extends CustomPainter {
-  _RoomPainter(this.cam, this.drawers, this.dark, this.selected, this.open);
+  _RoomPainter(
+    this.cam,
+    this.drawers,
+    this.dark,
+    this.selected,
+    this.open, {
+    this.thumbnail = false,
+  });
+  final bool thumbnail;
   static final arcs = [
     for (var corner = 0; corner < 4; corner++)
       [
@@ -227,29 +308,30 @@ class _RoomPainter extends CustomPainter {
         ..color = rim.withValues(alpha: alpha)
         ..strokeWidth = .8,
     );
-    polygon([
-      p(-3, 0, -3),
-      p(3, 0, -3),
-      p(3, 0, 3),
-      p(-3, 0, 3),
-    ], blue.withValues(alpha: .17));
-    for (var i = -5; i <= 5; i++) {
-      final t = i * .6;
-      line(p(t, 0, -3), p(t, 0, 3), .28);
-      line(p(-3, 0, t), p(3, 0, t), .28);
-    }
-    // Near walls disappear so the camera can orbit inside the cutaway.
-    for (final xWall in [true, false]) {
-      if ((xWall ? cam.s : cam.c) < 0) continue;
-      Offset wall(double t, double h) => xWall ? p(-3, h, t) : p(t, h, -3);
+    if (!thumbnail) {
       polygon([
-        wall(-3, 0),
-        wall(3, 0),
-        wall(3, 2.6),
-        wall(-3, 2.6),
-      ], blue.withValues(alpha: .10));
+        p(-3, 0, -3),
+        p(3, 0, -3),
+        p(3, 0, 3),
+        p(-3, 0, 3),
+      ], blue.withValues(alpha: .17));
+      for (var i = -5; i <= 5; i++) {
+        final t = i * .6;
+        line(p(t, 0, -3), p(t, 0, 3), .28);
+        line(p(-3, 0, t), p(3, 0, t), .28);
+      }
+      // Near walls disappear so the camera can orbit inside the cutaway.
+      for (final xWall in [true, false]) {
+        if ((xWall ? cam.s : cam.c) < 0) continue;
+        Offset wall(double t, double h) => xWall ? p(-3, h, t) : p(t, h, -3);
+        polygon([
+          wall(-3, 0),
+          wall(3, 0),
+          wall(3, 2.6),
+          wall(-3, 2.6),
+        ], blue.withValues(alpha: .10));
+      }
     }
-
     final solids = <({double depth, void Function() draw})>[];
     // Extrude rounded footprints into furniture with a top and curved sides.
     void solid(

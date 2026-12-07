@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'furniture.dart';
+import 'furniture_catalog.dart';
 import 'room_scene.dart';
 
 import 'name_dialog.dart';

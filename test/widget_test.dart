@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:u_storeit/room_scene.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,44 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
   }
+
+  testWidgets('zoom buttons, wheel and trackpad pinch change the room scale', (
+    tester,
+  ) async {
+    await start(tester);
+    final state = tester.state<RoomSceneState>(find.byType(RoomScene));
+    await tester.tap(find.byTooltip('Zoom in'));
+    await tester.pump();
+    expect(state.zoom, greaterThan(1));
+    await tester.tap(find.byTooltip('Zoom out'));
+    await tester.pump();
+    expect(state.zoom, closeTo(1, .001));
+    final center = tester.getCenter(find.byType(RoomScene));
+    await tester.sendEventToBinding(
+      PointerScrollEvent(position: center, scrollDelta: const Offset(0, -80)),
+    );
+    await tester.pump();
+    expect(state.zoom, greaterThan(1));
+    final beforePinch = state.zoom;
+    const pointer = 9;
+    await tester.sendEventToBinding(
+      PointerPanZoomStartEvent(pointer: pointer, position: center),
+    );
+    for (final scale in [1.1, 1.25, 1.4]) {
+      await tester.sendEventToBinding(
+        PointerPanZoomUpdateEvent(
+          pointer: pointer,
+          position: center,
+          scale: scale,
+        ),
+      );
+      await tester.pump();
+    }
+    await tester.sendEventToBinding(
+      PointerPanZoomEndEvent(pointer: pointer, position: center),
+    );
+    expect(state.zoom, greaterThan(beforePinch));
+  });
 
   testWidgets('search reaches matching rooms across profiles from Home', (
     tester,
@@ -78,6 +117,7 @@ void main() {
       }
 
       await tapText('Edit');
+      expect(find.byType(FurnitureThumbnail), findsNWidgets(6));
       await tester.enterText(find.byType(TextField), 'shel');
       await tester.pumpAndSettle();
       expect(find.text('Desk'), findsNothing);
