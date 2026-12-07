@@ -22,6 +22,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('confirms deleting furniture and persists an empty room', (
+    tester,
+  ) async {
+    await start(tester);
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Edit');
+    await tap('Drawer · 8');
+    await tap('Delete furniture');
+    expect(find.textContaining('8 stored items'), findsOneWidget);
+    await tap('Cancel');
+    await tap('Drawer · 8');
+    await tap('Delete furniture');
+    await tap('Delete');
+    expect(find.text('Drawer · 8').hitTestable(), findsNothing);
+    await tap('Done');
+    await tester.pumpWidget(const SizedBox.shrink());
+    SharedPreferences.resetStatic();
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Bedroom · 0 items'), findsOneWidget);
+    await tap('Add item');
+    expect(find.text('Add furniture in Edit room first.'), findsOneWidget);
+  });
   testWidgets('a full orbit paints a floor and two visible walls', (
     tester,
   ) async {
@@ -214,6 +241,7 @@ void main() {
       await tileDrag.moveTo(floor);
       await tester.pump();
       expect(find.text('Shelf · 0'), findsOneWidget);
+      expect(find.byType(FurnitureThumbnail), findsNothing);
       expect(find.byType(TextFormField), findsNothing);
       await tileDrag.up();
       await tester.pumpAndSettle();

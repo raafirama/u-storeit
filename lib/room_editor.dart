@@ -33,6 +33,18 @@ class _RoomEditorState extends State<RoomEditor> {
   bool gridLocked = true;
   final sceneKey = GlobalKey<RoomSceneState>();
   RoomDrawer? preview;
+  final previewKind = ValueNotifier<Furniture?>(null);
+
+  void setPreview(RoomDrawer? next) {
+    previewKind.value = next?.kind;
+    preview = next;
+  }
+
+  @override
+  void dispose() {
+    previewKind.dispose();
+    super.dispose();
+  }
 
   Offset constrainPosition(Offset raw) {
     final p = Offset(raw.dx.clamp(0, 1), raw.dy.clamp(0, 1));
@@ -54,7 +66,7 @@ class _RoomEditorState extends State<RoomEditor> {
   Future<void> place(DragTargetDetails<Furniture> details) async {
     final piece = candidate(details);
     setState(() {
-      preview = null;
+      setPreview(null);
       if (piece != null) drawers.add(piece);
     });
     if (piece == null) return;
@@ -85,11 +97,11 @@ class _RoomEditorState extends State<RoomEditor> {
     onMove: (details) {
       final next = candidate(details);
       if (next?.position != preview?.position || next?.kind != preview?.kind) {
-        setState(() => preview = next);
+        setState(() => setPreview(next));
       }
     },
     onLeave: (_) {
-      if (preview != null) setState(() => preview = null);
+      if (preview != null) setState(() => setPreview(null));
     },
     onAcceptWithDetails: place,
     builder: (context, _, _) => RoomScene(
@@ -109,6 +121,60 @@ class _RoomEditorState extends State<RoomEditor> {
 
   Future<void> editDrawer(int index) async {
     final d = drawers[index];
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                d.name,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Rename furniture'),
+              onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete furniture'),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'delete') {
+      final count = d.items.length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Delete ${d.name}?'),
+          content: Text(
+            count == 0
+                ? 'This piece is empty.'
+                : 'This also deletes the $count stored ${count == 1 ? "item" : "items"} inside.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && confirmed == true) setState(() => drawers.removeAt(index));
+      return;
+    }
     final result = await showNameDialog(
       context,
       'Rename furniture',
@@ -189,6 +255,7 @@ class _RoomEditorState extends State<RoomEditor> {
                       final horizontal =
                           bounds.maxWidth > bounds.maxHeight * 1.3;
                       final panel = FurnitureCatalog(
+                        previewKind: previewKind,
                         onClose: () => setState(() => catalogOpen = false),
                       );
                       return Flex(
@@ -204,7 +271,9 @@ class _RoomEditorState extends State<RoomEditor> {
                 if (catalogOpen)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Drag furniture onto the floor to place it.'),
+                    child: Text(
+                      'Drag to place. Tap placed furniture to rename or delete.',
+                    ),
                   )
                 else
                   TextButton.icon(

@@ -1,10 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'furniture.dart';
 import 'room_scene.dart';
 
 class FurnitureCatalog extends StatefulWidget {
-  const FurnitureCatalog({super.key, required this.onClose});
+  const FurnitureCatalog({
+    super.key,
+    required this.previewKind,
+    required this.onClose,
+  });
+  final ValueListenable<Furniture?> previewKind;
   final VoidCallback onClose;
 
   @override
@@ -61,12 +67,24 @@ class _FurnitureCatalogState extends State<FurnitureCatalog> {
                               dragAnchorStrategy: pointerDragAnchorStrategy,
                               onDragStarted: () =>
                                   FocusManager.instance.primaryFocus?.unfocus(),
-                              feedback: Transform.translate(
-                                offset: const Offset(-32, -56),
-                                child: SizedBox(
-                                  width: 64,
-                                  height: 56,
-                                  child: FurnitureThumbnail(kind: f),
+                              childWhenDragging: SizedBox(
+                                width: width,
+                                height: 78,
+                                child: Center(child: Text(f.label)),
+                              ),
+                              feedback: ValueListenableBuilder<Furniture?>(
+                                valueListenable: widget.previewKind,
+                                builder: (_, kind, child) => Visibility(
+                                  visible: kind != f,
+                                  child: child!,
+                                ),
+                                child: Transform.translate(
+                                  offset: const Offset(-32, -56),
+                                  child: SizedBox(
+                                    width: 64,
+                                    height: 56,
+                                    child: FurnitureThumbnail(kind: f),
+                                  ),
                                 ),
                               ),
                               child: SizedBox(

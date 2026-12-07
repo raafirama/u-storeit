@@ -211,6 +211,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = _profile;
     final index = _roomIndex;
     final room = _room;
+    if (room.drawers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add furniture in Edit room first.')),
+      );
+      return;
+    }
     final drawerIndex = room.drawers.length == 1
         ? 0
         : await showModalBottomSheet<int>(
