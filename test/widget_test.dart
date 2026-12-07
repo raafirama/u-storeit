@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:u_storeit/room_scene.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,17 +22,62 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('zoom buttons, wheel and trackpad pinch change the room scale', (
+  testWidgets('a full orbit paints a floor and two visible walls', (
+    tester,
+  ) async {
+    final key = GlobalKey<RoomSceneState>();
+    for (var step = 0; step <= 16; step++) {
+      key.currentState?.yaw = step * math.pi / 8;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 360,
+              child: RoomScene(
+                key: key,
+                drawers: const [],
+                dark: false,
+                onDrawer: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final scene = find.byType(RoomScene);
+      final surface = find
+          .descendant(of: scene, matching: find.byType(CustomPaint))
+          .first;
+      final canvas = TestRecordingCanvas();
+      tester
+          .widget<CustomPaint>(surface)
+          .painter!
+          .paint(canvas, tester.getSize(surface));
+      final faces = [
+        for (final call in canvas.invocations)
+          if (call.invocation.memberName == #drawPath &&
+              (call.invocation.positionalArguments[1] as Paint).style ==
+                  PaintingStyle.fill)
+            call.invocation.positionalArguments.first as Path,
+      ];
+      expect(faces, hasLength(3), reason: 'orbit step $step');
+      for (final face in faces) {
+        expect(
+          face.contains(face.getBounds().center),
+          isTrue,
+          reason: 'orbit step $step',
+        );
+      }
+    }
+  });
+
+  testWidgets('Home keeps wheel and pinch zoom without visible controls', (
     tester,
   ) async {
     await start(tester);
     final state = tester.state<RoomSceneState>(find.byType(RoomScene));
-    await tester.tap(find.byTooltip('Zoom in'));
-    await tester.pump();
-    expect(state.zoom, greaterThan(1));
-    await tester.tap(find.byTooltip('Zoom out'));
-    await tester.pump();
-    expect(state.zoom, closeTo(1, .001));
+    expect(find.byTooltip('Zoom in'), findsNothing);
+    expect(find.byTooltip('Zoom out'), findsNothing);
+    expect(find.text('100%'), findsNothing);
     final center = tester.getCenter(find.byType(RoomScene));
     await tester.sendEventToBinding(
       PointerScrollEvent(position: center, scrollDelta: const Offset(0, -80)),

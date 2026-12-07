@@ -94,6 +94,7 @@ class _RoomEditorState extends State<RoomEditor> {
     onAcceptWithDetails: place,
     builder: (context, _, _) => RoomScene(
       key: sceneKey,
+      showZoomControls: true,
       drawers: [...drawers, ?preview],
       dark: widget.dark,
       onDrawer: editDrawer,

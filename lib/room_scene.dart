@@ -44,12 +44,14 @@ class RoomScene extends StatefulWidget {
     required this.onDrawer,
     this.onMove,
     this.onEdit,
+    this.showZoomControls = false,
     this.focusIndex,
     this.focus = 0,
     this.open = 0,
   });
   final List<RoomDrawer> drawers;
   final bool dark;
+  final bool showZoomControls;
   final ValueChanged<int> onDrawer;
   final void Function(int, Offset)? onMove;
   final VoidCallback? onEdit;
@@ -219,7 +221,7 @@ class RoomSceneState extends State<RoomScene> {
                           );
                         },
                       ),
-                  if (f == 0)
+                  if (f == 0 && widget.showZoomControls)
                     Positioned(
                       right: 6,
                       bottom: 4,
@@ -355,17 +357,26 @@ class _RoomPainter extends CustomPainter {
         line(p(t, 0, -3), p(t, 0, 3), .28);
         line(p(-3, 0, t), p(3, 0, t), .28);
       }
-      // Near walls disappear so the camera can orbit inside the cutaway.
-      for (final xWall in [true, false]) {
-        if ((xWall ? cam.s : cam.c) < 0) continue;
-        Offset wall(double t, double h) => xWall ? p(-3, h, t) : p(t, h, -3);
-        polygon([
-          wall(-3, 0),
-          wall(3, 0),
-          wall(3, 2.6),
-          wall(-3, 2.6),
-        ], blue.withValues(alpha: .10));
-      }
+      // Select the far edge on each axis as the camera orbits.
+      final backX = cam.s >= 0 ? -1.0 : 1.0;
+      final backZ = cam.c >= 0 ? -1.0 : 1.0;
+      // A slightly wider top rim keeps an edge-on wall visible.
+      const rimExtent = 3.18;
+      final cornerBase = p(backX * 3, 0, backZ * 3);
+      final cornerTop = p(backX * rimExtent, 2.6, backZ * rimExtent);
+      final glass = blue.withValues(alpha: .10);
+      polygon([
+        cornerBase,
+        p(backX * 3, 0, -backZ * 3),
+        p(backX * rimExtent, 2.6, -backZ * rimExtent),
+        cornerTop,
+      ], glass);
+      polygon([
+        cornerBase,
+        p(-backX * 3, 0, backZ * 3),
+        p(-backX * rimExtent, 2.6, backZ * rimExtent),
+        cornerTop,
+      ], glass);
     }
     final solids = <({double depth, void Function() draw})>[];
     // Extrude rounded footprints into furniture with a top and curved sides.
