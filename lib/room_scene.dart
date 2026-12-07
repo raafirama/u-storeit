@@ -43,6 +43,9 @@ class RoomScene extends StatefulWidget {
     required this.dark,
     required this.onDrawer,
     this.onMove,
+    this.onMovePointer,
+    this.onMoveEnd,
+    this.highlightFurniture = false,
     this.onEdit,
     this.showZoomControls = false,
     this.focusIndex,
@@ -54,6 +57,9 @@ class RoomScene extends StatefulWidget {
   final bool showZoomControls;
   final ValueChanged<int> onDrawer;
   final void Function(int, Offset)? onMove;
+  final void Function(int, Offset)? onMovePointer;
+  final void Function(int, Offset?)? onMoveEnd;
+  final bool highlightFurniture;
   final VoidCallback? onEdit;
   final int? focusIndex;
   final double focus, open;
@@ -65,6 +71,17 @@ class RoomScene extends StatefulWidget {
 class RoomSceneState extends State<RoomScene> {
   double yaw = .65, pitch = .52, zoom = 1, initialZoom = 1;
   int? movingIndex;
+  bool dragging = false;
+  int? movingPointer;
+
+  void endMove(Offset? point) {
+    final index = movingIndex;
+    movingIndex = null;
+    movingPointer = null;
+    if (dragging && index != null) widget.onMoveEnd?.call(index, point);
+    dragging = false;
+  }
+
   Offset rawPosition = Offset.zero;
 
   Offset? floorPosition(Offset global) {
@@ -115,6 +132,17 @@ class RoomSceneState extends State<RoomScene> {
           });
         return ClipRect(
           child: Listener(
+            onPointerDown: (event) {
+              if (movingPointer != null && movingPointer != event.pointer) {
+                endMove(null);
+              }
+            },
+            onPointerUp: (event) {
+              if (event.pointer == movingPointer) endMove(event.position);
+            },
+            onPointerCancel: (event) {
+              if (event.pointer == movingPointer) endMove(null);
+            },
             onPointerSignal: (event) {
               if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
                 GestureBinding.instance.pointerSignalResolver.register(event, (
@@ -134,17 +162,18 @@ class RoomSceneState extends State<RoomScene> {
               dragStartBehavior: DragStartBehavior.down,
               onScaleStart: (event) {
                 initialZoom = zoom;
-                if (event.pointerCount > 1) movingIndex = null;
+                if (event.pointerCount > 1) endMove(null);
                 if (movingIndex case final i?) {
                   rawPosition = widget.drawers[i].position;
                 }
               },
-              onScaleEnd: (_) => movingIndex = null,
               onScaleUpdate: (event) => setState(() {
                 if (event.pointerCount > 1 || event.scale != 1) {
-                  movingIndex = null;
+                  endMove(null);
                   zoom = (initialZoom * event.scale).clamp(.6, 2.5);
                 } else if (movingIndex case final i?) {
+                  dragging = true;
+                  widget.onMovePointer?.call(i, event.focalPoint);
                   rawPosition += cam.floorDelta(event.focalPointDelta);
                   widget.onMove?.call(i, rawPosition);
                 } else {
@@ -167,6 +196,7 @@ class RoomSceneState extends State<RoomScene> {
                         widget.dark,
                         selected,
                         widget.open,
+                        highlightFurniture: widget.highlightFurniture,
                       ),
                     ),
                   ),
@@ -189,18 +219,33 @@ class RoomSceneState extends State<RoomScene> {
                               onTap: () => widget.onDrawer(i),
                               child: Listener(
                                 onPointerDown: (event) {
-                                  if (widget.onMove != null) movingIndex = i;
+                                  if (widget.onMove != null &&
+                                      movingIndex == null) {
+                                    movingPointer = event.pointer;
+                                    movingIndex = i;
+                                    dragging = false;
+                                  }
                                 },
-                                onPointerUp: (_) => movingIndex = null,
-                                onPointerCancel: (_) => movingIndex = null,
                                 child: Align(
                                   alignment: Alignment.bottomCenter,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .surface
-                                          .withValues(alpha: .88),
+                                      border: widget.highlightFurniture
+                                          ? Border.all(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary,
+                                              width: 2,
+                                            )
+                                          : null,
+                                      color: widget.highlightFurniture
+                                          ? Theme.of(context)
+                                                .colorScheme
+                                                .primaryContainer
+                                          : Theme.of(context)
+                                                .colorScheme
+                                                .surface
+                                                .withValues(alpha: .88),
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Padding(
@@ -299,8 +344,10 @@ class _RoomPainter extends CustomPainter {
     this.selected,
     this.open, {
     this.thumbnail = false,
+    this.highlightFurniture = false,
   });
   final bool thumbnail;
+  final bool highlightFurniture;
   static final arcs = [
     for (var corner = 0; corner < 4; corner++)
       [
@@ -436,7 +483,21 @@ class _RoomPainter extends CustomPainter {
         double h,
         double d,
         Color tint,
-      ) => solid(v.dx + x, y, v.dy + z, w, h, d, tint);
+      ) => solid(
+        v.dx + x,
+        y,
+        v.dy + z,
+        w,
+        h,
+        d,
+        highlightFurniture
+            ? Color.lerp(
+                tint,
+                dark ? const Color(0xffbdff42) : const Color(0xff6263e6),
+                .72,
+              )!
+            : tint,
+      );
       switch (drawer.kind) {
         case Furniture.bed:
           piece(0, 0, 0, 1.35, .42, 1.95, blue);
@@ -498,6 +559,7 @@ class _RoomPainter extends CustomPainter {
       old.cam.pitch != cam.pitch ||
       old.cam.scale != cam.scale ||
       old.cam.target != cam.target ||
+      old.highlightFurniture != highlightFurniture ||
       old.dark != dark ||
       old.selected != selected ||
       old.open != open ||

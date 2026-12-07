@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   SharedPreferences? _storage;
   bool _loadFailed = false;
   bool _saving = false;
+  bool _choosingFurniture = false;
 
   List<_Room> get _rooms => _profiles[_profile]!;
   _Room get _room => _rooms[_roomIndex];
@@ -155,6 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _selectProfile(String profile) {
     if (_profile == profile) return;
     setState(() {
+      _choosingFurniture = false;
       _profile = profile;
       _roomIndex = 0;
     });
@@ -190,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_saving) return;
     final profile = _profile;
     final index = _roomIndex;
+    setState(() => _choosingFurniture = false);
     final room = _room;
     final dark = Theme.of(context).brightness == Brightness.dark;
     await Navigator.of(context).push<void>(
@@ -206,40 +209,29 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _addItem() async {
+  void _chooseFurniture() {
     if (_saving) return;
-    final profile = _profile;
-    final index = _roomIndex;
-    final room = _room;
-    if (room.drawers.isEmpty) {
+    if (_room.drawers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add furniture in Edit room first.')),
       );
       return;
     }
-    final drawerIndex = room.drawers.length == 1
-        ? 0
-        : await showModalBottomSheet<int>(
-            context: context,
-            showDragHandle: true,
-            builder: (context) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(title: Text('Choose furniture')),
-                  for (var i = 0; i < room.drawers.length; i++)
-                    ListTile(
-                      title: Text(room.drawers[i].name),
-                      onTap: () => Navigator.pop(context, i),
-                    ),
-                ],
-              ),
-            ),
-          );
-    if (!mounted || drawerIndex == null) return;
+    setState(() => _choosingFurniture = !_choosingFurniture);
+  }
+
+  Future<String?> _addItem(String profile, int index, int drawerIndex) async {
+    if (_saving) return null;
+    setState(() => _choosingFurniture = false);
+    final room = _profiles[profile]![index];
     final drawer = room.drawers[drawerIndex];
-    final name = await showNameDialog(context, 'Add item', 'Item name', 'Add');
-    if (!mounted || name == null) return;
+    final name = await showNameDialog(
+      context,
+      'Add to ${drawer.name}',
+      'Item name',
+      'Add',
+    );
+    if (!mounted || name == null) return null;
     final saved = await _saveInventory(
       _replaceRoom(
         profile,
@@ -247,10 +239,11 @@ class _HomeScreenState extends State<HomeScreen> {
         room.withItems(drawerIndex, [...drawer.items, name]),
       ),
     );
-    if (!mounted || !saved) return;
+    if (!mounted || !saved) return null;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Added to ${drawer.name} in ${room.name}.')),
     );
+    return name;
   }
 
   Future<bool> _updateItem(
@@ -485,6 +478,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   dark: dark,
                                   drawers: _room.drawers,
                                   onEdit: _editRoom,
+                                  choosingFurniture: _choosingFurniture,
+                                  onAddItem: (drawerIndex) =>
+                                      _addItem(profile, roomIndex, drawerIndex),
                                   onUpdateItem: (drawerIndex, index, name) =>
                                       _updateItem(
                                         profile,
@@ -495,7 +491,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                 ),
                                 Text(
-                                  'Drag to rotate · pinch to zoom',
+                                  _choosingFurniture
+                                      ? 'Tap highlighted furniture to add your item'
+                                      : 'Drag to rotate · pinch to zoom',
                                   style: TextStyle(color: muted, fontSize: 11),
                                 ),
                               ],
@@ -525,7 +523,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         tooltip: 'Choose room',
                                         initialValue: _roomIndex,
                                         onSelected: (index) {
-                                          setState(() => _roomIndex = index);
+                                          setState(() {
+                                            _roomIndex = index;
+                                            _choosingFurniture = false;
+                                          });
                                           _stageKey.currentState?.reset();
                                         },
                                         itemBuilder: (context) => [
@@ -627,11 +628,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   foregroundColor: controlInk,
                                   minimumSize: const Size(0, 50),
                                 ),
-                                onPressed: _addItem,
-                                icon: const Icon(Icons.add, size: 19),
-                                label: const Text(
-                                  'Add item',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                onPressed: _chooseFurniture,
+                                icon: Icon(
+                                  _choosingFurniture ? Icons.close : Icons.add,
+                                  size: 19,
+                                ),
+                                label: Text(
+                                  _choosingFurniture ? 'Cancel' : 'Add item',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ],

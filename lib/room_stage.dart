@@ -14,12 +14,16 @@ class RoomStage extends StatefulWidget {
     required this.dark,
     required this.drawers,
     required this.onEdit,
+    required this.choosingFurniture,
+    required this.onAddItem,
     required this.onUpdateItem,
   });
 
   final bool dark;
   final List<RoomDrawer> drawers;
   final VoidCallback onEdit;
+  final bool choosingFurniture;
+  final Future<String?> Function(int) onAddItem;
   final Future<bool> Function(int drawerIndex, int index, String? name)
   onUpdateItem;
 
@@ -48,6 +52,7 @@ class RoomStageState extends State<RoomStage>
     if (_busy) return;
     final drawer = widget.drawers[drawerIndex];
     final update = widget.onUpdateItem;
+    final add = widget.onAddItem;
     setState(() {
       _busy = true;
       _selected = drawerIndex;
@@ -64,7 +69,8 @@ class RoomStageState extends State<RoomStage>
         sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
             ? AnimationStyle.noAnimation
             : null,
-        builder: (context) => _BubbleInventory(
+        builder: (context) => BubbleInventory(
+          onAddItem: () => add(drawerIndex),
           title: drawer.name,
           items: drawer.items,
           dark: widget.dark,
@@ -94,7 +100,8 @@ class RoomStageState extends State<RoomStage>
         drawers: widget.drawers,
         dark: widget.dark,
         onEdit: widget.onEdit,
-        onDrawer: _open,
+        highlightFurniture: widget.choosingFurniture,
+        onDrawer: widget.choosingFurniture ? widget.onAddItem : _open,
         focusIndex: _selected,
         focus: const Interval(
           0,
@@ -111,26 +118,29 @@ class RoomStageState extends State<RoomStage>
   );
 }
 
-class _BubbleInventory extends StatefulWidget {
-  const _BubbleInventory({
+class BubbleInventory extends StatefulWidget {
+  const BubbleInventory({
+    super.key,
     required this.items,
+    required this.onAddItem,
     required this.title,
     required this.dark,
     required this.onUpdateItem,
   });
 
+  final Future<String?> Function() onAddItem;
   final String title;
   final List<String> items;
   final bool dark;
   final Future<bool> Function(int index, String? name) onUpdateItem;
 
   @override
-  State<_BubbleInventory> createState() => _BubbleInventoryState();
+  State<BubbleInventory> createState() => _BubbleInventoryState();
 }
 
 enum _ItemAction { edit, delete }
 
-class _BubbleInventoryState extends State<_BubbleInventory>
+class _BubbleInventoryState extends State<BubbleInventory>
     with SingleTickerProviderStateMixin {
   late final _drift = AnimationController(
     vsync: this,
@@ -139,7 +149,11 @@ class _BubbleInventoryState extends State<_BubbleInventory>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context) || widget.items.isEmpty) {
+    syncMotion();
+  }
+
+  void syncMotion() {
+    if (MediaQuery.disableAnimationsOf(context) || _items.isEmpty) {
       _drift.stop();
     } else if (!_drift.isAnimating) {
       _drift.repeat();
@@ -214,7 +228,10 @@ class _BubbleInventoryState extends State<_BubbleInventory>
         );
         if (!mounted || confirmed != true) return;
         final saved = await widget.onUpdateItem(index, null);
-        if (mounted && saved) setState(() => _items.removeAt(index));
+        if (mounted && saved) {
+          setState(() => _items.removeAt(index));
+          syncMotion();
+        }
       }
     } finally {
       _managingItem = false;
@@ -231,7 +248,23 @@ class _BubbleInventoryState extends State<_BubbleInventory>
             '${widget.title} inventory',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
-          const SizedBox(height: 12),
+          TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add item'),
+            onPressed: () async {
+              if (_managingItem) return;
+              _managingItem = true;
+              try {
+                final added = await widget.onAddItem();
+                if (mounted && added != null) {
+                  setState(() => _items.add(added));
+                  syncMotion();
+                }
+              } finally {
+                _managingItem = false;
+              }
+            },
+          ),
           Expanded(
             child: _items.isEmpty
                 ? const Center(child: Text('No items here yet.'))

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'furniture.dart';
 import 'furniture_catalog.dart';
 import 'room_scene.dart';
+import 'room_stage.dart';
 
 import 'name_dialog.dart';
 import 'room_drawer.dart';
@@ -31,6 +32,27 @@ class _RoomEditorState extends State<RoomEditor> {
 
   bool catalogOpen = true;
   bool gridLocked = true;
+  final catalogKey = GlobalKey();
+  RoomDrawer? dragOrigin;
+  bool overCatalog = false;
+
+  bool catalogContains(Offset point) {
+    final box = catalogKey.currentContext?.findRenderObject() as RenderBox?;
+    return box != null &&
+        (Offset.zero & box.size).contains(box.globalToLocal(point));
+  }
+
+  void finishMove(int index, Offset? point) {
+    final origin = dragOrigin;
+    final remove = point != null && catalogContains(point);
+    setState(() {
+      if (origin != null && (remove || point == null)) drawers[index] = origin;
+      dragOrigin = null;
+      overCatalog = false;
+    });
+    if (remove) removeDrawer(index, fromCatalog: true);
+  }
+
   final sceneKey = GlobalKey<RoomSceneState>();
   RoomDrawer? preview;
   final previewKind = ValueNotifier<Furniture?>(null);
@@ -110,7 +132,14 @@ class _RoomEditorState extends State<RoomEditor> {
       drawers: [...drawers, ?preview],
       dark: widget.dark,
       onDrawer: editDrawer,
+      onMovePointer: (i, point) {
+        dragOrigin ??= drawers[i];
+        final inside = catalogContains(point);
+        if (inside != overCatalog) setState(() => overCatalog = inside);
+      },
+      onMoveEnd: finishMove,
       onMove: (i, raw) {
+        if (overCatalog) return;
         final d = drawers[i], p = constrainPosition(raw);
         if (p != d.position) {
           setState(() => drawers[i] = RoomDrawer(d.name, p, d.items, d.kind));
@@ -135,6 +164,11 @@ class _RoomEditorState extends State<RoomEditor> {
               ),
             ),
             ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: const Text('Storage'),
+              onTap: () => Navigator.pop(context, 'storage'),
+            ),
+            ListTile(
               leading: const Icon(Icons.edit_outlined),
               title: const Text('Rename furniture'),
               onTap: () => Navigator.pop(context, 'rename'),
@@ -150,29 +184,11 @@ class _RoomEditorState extends State<RoomEditor> {
     );
     if (!mounted || action == null) return;
     if (action == 'delete') {
-      final count = d.items.length;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Delete ${d.name}?'),
-          content: Text(
-            count == 0
-                ? 'This piece is empty.'
-                : 'This also deletes the $count stored ${count == 1 ? "item" : "items"} inside.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        ),
-      );
-      if (mounted && confirmed == true) setState(() => drawers.removeAt(index));
+      await removeDrawer(index);
+      return;
+    }
+    if (action == 'storage') {
+      await openStorage(index);
       return;
     }
     final result = await showNameDialog(
@@ -187,6 +203,79 @@ class _RoomEditorState extends State<RoomEditor> {
         () => drawers[index] = RoomDrawer(result, d.position, d.items, d.kind),
       );
     }
+  }
+
+  Future<void> removeDrawer(int index, {bool fromCatalog = false}) async {
+    final d = drawers[index];
+    if (fromCatalog && d.items.isEmpty) {
+      setState(() => drawers.removeAt(index));
+      return;
+    }
+    final count = d.items.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${d.name}?'),
+        content: Text(
+          count == 0
+              ? 'This piece is empty.'
+              : 'This also deletes the $count stored ${count == 1 ? "item" : "items"} inside.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) setState(() => drawers.removeAt(index));
+  }
+
+  Future<void> openStorage(int index) async {
+    final d = drawers[index];
+    void updateItems(List<String> items) {
+      setState(
+        () => drawers[index] = RoomDrawer(d.name, d.position, items, d.kind),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => BubbleInventory(
+        title: d.name,
+        items: d.items,
+        dark: widget.dark,
+        onAddItem: () async {
+          final item = await showNameDialog(
+            context,
+            'Add to ${d.name}',
+            'Item name',
+            'Add',
+          );
+          if (mounted && item != null) {
+            updateItems([...drawers[index].items, item]);
+          }
+          return item;
+        },
+        onUpdateItem: (itemIndex, name) async {
+          final items = List.of(drawers[index].items);
+          if (name == null) {
+            items.removeAt(itemIndex);
+          } else {
+            items[itemIndex] = name;
+          }
+          updateItems(items);
+          return true;
+        },
+      ),
+    );
   }
 
   Future<void> save() async {
@@ -262,7 +351,28 @@ class _RoomEditorState extends State<RoomEditor> {
                         direction: horizontal ? Axis.horizontal : Axis.vertical,
                         children: [
                           Expanded(flex: 3, child: Center(child: room())),
-                          if (catalogOpen) Expanded(flex: 2, child: panel),
+                          if (catalogOpen)
+                            Expanded(
+                              flex: 2,
+                              child: Stack(
+                                key: catalogKey,
+                                fit: StackFit.expand,
+                                children: [
+                                  panel,
+                                  if (overCatalog)
+                                    ColoredBox(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .errorContainer,
+                                      child: const Center(
+                                        child: Text(
+                                          'Release to remove furniture',
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                         ],
                       );
                     },
@@ -272,7 +382,7 @@ class _RoomEditorState extends State<RoomEditor> {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
                     child: Text(
-                      'Drag to place. Tap placed furniture to rename or delete.',
+                      'Drag back to the menu to remove. Tap furniture for options.',
                     ),
                   )
                 else

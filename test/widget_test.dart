@@ -49,6 +49,73 @@ void main() {
     await tap('Add item');
     expect(find.text('Add furniture in Edit room first.'), findsOneWidget);
   });
+  testWidgets('adds from storage and confirms a drop into the catalog', (
+    tester,
+  ) async {
+    reducedMotion(tester);
+    await start(tester);
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Edit');
+    await tap('Drawer · 8');
+    await tap('Storage');
+    await tap('Add item');
+    await tester.enterText(find.byType(TextFormField), 'Ring');
+    await tap('Add');
+    expect(find.text('Ring'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final drawer = find.text('Drawer · 9').hitTestable();
+    final origin = tester.getCenter(drawer);
+    final drag = await tester.startGesture(origin);
+    await drag.moveBy(const Offset(16, 22));
+    await tester.pump();
+    await drag.moveTo(tester.getCenter(find.text('Shelf')));
+    await tester.pump();
+    expect(find.text('Release to remove furniture'), findsOneWidget);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('9 stored items'), findsOneWidget);
+    await tap('Cancel');
+    expect(tester.getCenter(drawer), origin);
+    await tap('Done');
+    await tap('Drawer · 9');
+    await tap('Add item');
+    await tester.enterText(find.byType(TextFormField), 'Coins');
+    await tap('Add');
+    expect(find.text('Coins'), findsOneWidget);
+  });
+
+  testWidgets('returning empty furniture removes it without a prompt', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'tuckspace.inventory.v1': '{"Home":[{"name":"Bedroom","items":[]}]}',
+    });
+    await tester.binding.setSurfaceSize(const Size(412, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('Drawer · 0').hitTestable()),
+    );
+    await drag.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await drag.moveTo(tester.getCenter(find.text('Shelf')));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      tester.widget<RoomScene>(find.byType(RoomScene).hitTestable()).drawers,
+      isEmpty,
+    );
+  });
   testWidgets('a full orbit paints a floor and two visible walls', (
     tester,
   ) async {
@@ -263,7 +330,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapText('Done');
       await tapText('Add item');
-      await tapText('Bedside');
+      await tapText('Bedside · 0');
       await tester.enterText(find.byType(TextFormField), 'Charger');
       await tapText('Add');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -339,6 +406,12 @@ void main() {
       await tester.tap(find.text('Supply room'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add item'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<RoomScene>(find.byType(RoomScene)).highlightFurniture,
+        isTrue,
+      );
+      await tester.tap(find.text('Drawer · 1'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Spare battery');
       await tester.tap(find.text('Add'));
