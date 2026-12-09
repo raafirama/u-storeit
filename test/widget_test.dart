@@ -59,6 +59,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tap('Dark');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tap('Edit');
     await tap('Drawer · 8');
     await tap('Storage');
@@ -70,12 +75,13 @@ void main() {
     await tester.pumpAndSettle();
     final drawer = find.text('Drawer · 9').hitTestable();
     final origin = tester.getCenter(drawer);
-    final drag = await tester.startGesture(origin);
+    final drag = await tester.startGesture(origin - const Offset(0, 20));
     await drag.moveBy(const Offset(16, 22));
     await tester.pump();
     await drag.moveTo(tester.getCenter(find.text('Shelf')));
     await tester.pump();
     expect(find.text('Release to remove furniture'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
     await drag.up();
     await tester.pumpAndSettle();
     expect(find.textContaining('9 stored items'), findsOneWidget);
@@ -116,6 +122,47 @@ void main() {
       isEmpty,
     );
   });
+  testWidgets('a long-name bubble fits and can be dragged past its neighbor', (
+    tester,
+  ) async {
+    reducedMotion(tester);
+    SharedPreferences.setMockInitialValues({
+      'tuckspace.inventory.v1':
+          '{"Home":[{"name":"Bedroom","items":["fortnite shirt","Keys"]}]}',
+    });
+    await tester.binding.setSurfaceSize(const Size(412, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drawer · 2'));
+    await tester.pumpAndSettle();
+    final shirt = find.text('fortnite shirt');
+    final keys = find.text('Keys');
+    Finder button(Finder label) =>
+        find.ancestor(of: label, matching: find.byType(TextButton)).first;
+    final shirtRect = tester.getRect(button(shirt));
+    final keysRect = tester.getRect(button(keys));
+    expect(shirtRect.width, greaterThan(keysRect.width));
+    expect(shirtRect.right - keysRect.left, inInclusiveRange(1, 15));
+    expect(shirtRect.contains(tester.getRect(shirt).bottomRight), isTrue);
+    final drag = await tester.startGesture(shirtRect.center);
+    await drag.moveBy(const Offset(22, 0));
+    await tester.pump();
+    for (var step = 0; step < 8; step++) {
+      await drag.moveBy(
+        Offset((keysRect.center.dx - shirtRect.center.dx) / 8, 0),
+      );
+      await tester.pump();
+    }
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(shirt).dx, greaterThan(tester.getCenter(keys).dx));
+    await tester.tap(shirt);
+    await tester.pumpAndSettle();
+    expect(find.text('Stored in Drawer'), findsOneWidget);
+  });
+
   testWidgets('a full orbit paints a floor and two visible walls', (
     tester,
   ) async {
@@ -261,6 +308,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Stored in Drawer'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(tester.widget<RoomScene>(scene).focus, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(tester.widget<RoomScene>(scene).focus, 0);
     },
   );
 

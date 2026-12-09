@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'room_scene.dart';
@@ -36,6 +38,7 @@ class RoomStageState extends State<RoomStage>
   late final _opening = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 760),
+    reverseDuration: const Duration(milliseconds: 480),
   );
   final _sceneKey = GlobalKey<RoomSceneState>();
   int? _selected;
@@ -77,6 +80,9 @@ class RoomStageState extends State<RoomStage>
           onUpdateItem: (index, name) => update(drawerIndex, index, name),
         ),
       );
+      if (mounted && !MediaQuery.disableAnimationsOf(context)) {
+        await _opening.reverse().orCancel;
+      }
     } on TickerCanceled {
       return;
     } finally {
@@ -168,6 +174,18 @@ class _BubbleInventoryState extends State<BubbleInventory>
 
   late final _items = List.of(widget.items);
   bool _managingItem = false;
+  // Positions are local to this inventory session, including duplicate names.
+  late final _offsets = List<Offset>.filled(
+    widget.items.length,
+    Offset.zero,
+    growable: true,
+  );
+  int? _dragged;
+  late final _displayOrder = List.generate(
+    widget.items.length,
+    (i) => i,
+    growable: true,
+  );
 
   Future<void> _manageItem(int index) async {
     if (_managingItem) return;
@@ -229,13 +247,142 @@ class _BubbleInventoryState extends State<BubbleInventory>
         if (!mounted || confirmed != true) return;
         final saved = await widget.onUpdateItem(index, null);
         if (mounted && saved) {
-          setState(() => _items.removeAt(index));
+          setState(() {
+            _items.removeAt(index);
+            _displayOrder.remove(index);
+            for (var j = 0; j < _displayOrder.length; j++) {
+              if (_displayOrder[j] > index) _displayOrder[j]--;
+            }
+            _offsets.removeAt(index);
+            _dragged = null;
+          });
           syncMotion();
         }
       }
     } finally {
       _managingItem = false;
     }
+  }
+
+  Widget buildBubbleField(BuildContext context, BoxConstraints bounds) {
+    final width = bounds.maxWidth;
+    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final sizes = [
+      for (final item in _items)
+        math.min(
+          width,
+          (78 + 2.5 * item.characters.length).clamp(84.0, 148.0) *
+              scale.clamp(1.0, 1.5),
+        ),
+    ];
+    final rows = <List<int>>[];
+    double used = 0;
+    for (final i in _displayOrder) {
+      if (rows.isEmpty || used + sizes[i] - 5 > width - 12) {
+        rows.add([]);
+        used = 0;
+      }
+      rows.last.add(i);
+      used += sizes[i] - 5;
+    }
+    return ListView.builder(
+      itemCount: rows.length,
+      itemBuilder: (context, row) => buildBubbleRow(width, rows[row], sizes),
+    );
+  }
+
+  Widget buildBubbleRow(double width, List<int> indices, List<double> sizes) {
+    final height = indices.map((i) => sizes[i]).reduce(math.max) + 48;
+    final span =
+        indices.fold(0.0, (sum, i) => sum + sizes[i]) -
+        5 * (indices.length - 1);
+    var x = (width - span) / 2;
+    final anchors = <int, double>{};
+    for (final i in indices) {
+      anchors[i] = x;
+      x += sizes[i] - 5;
+    }
+    final order = [...indices];
+    if (order.remove(_dragged)) order.add(_dragged!);
+    return SizedBox(
+      height: height,
+      child: Stack(
+        children: [
+          for (final i in order)
+            AnimatedBuilder(
+              key: ValueKey(i),
+              animation: _drift,
+              builder: (context, child) {
+                final phase = 2 * math.pi * _drift.value + i * 2.4;
+                final drift =
+                    MediaQuery.disableAnimationsOf(context) || _dragged == i
+                    ? Offset.zero
+                    : Offset(2 * math.sin(phase), 8 * math.cos(phase));
+                final base = Offset(anchors[i]!, (height - sizes[i]) / 2);
+                // Each neighbor can encroach a few pixels. Their centers stay exposed.
+                final minX = _dragged == i || i == indices.first
+                    ? -base.dx
+                    : -5.0;
+                final maxX = _dragged == i || i == indices.last
+                    ? width - base.dx - sizes[i]
+                    : 5.0;
+                Offset constrain(Offset delta) => Offset(
+                  delta.dx.clamp(minX, math.max(minX, maxX)).toDouble(),
+                  delta.dy.clamp(-base.dy, base.dy).toDouble(),
+                );
+                final shift = constrain(_offsets[i] + drift);
+                return Positioned(
+                  left: base.dx + shift.dx,
+                  top: base.dy + shift.dy,
+                  child: GestureDetector(
+                    dragStartBehavior: DragStartBehavior.down,
+                    onPanStart: (_) => setState(() {
+                      _offsets[i] = shift;
+                      _dragged = i;
+                    }),
+                    onPanUpdate: (event) => setState(() {
+                      final next = _offsets[i] + event.delta;
+                      _offsets[i] = Offset(
+                        next.dx.clamp(-base.dx, width - base.dx - sizes[i]),
+                        next.dy.clamp(-base.dy, base.dy),
+                      );
+                    }),
+                    onPanEnd: (_) => setState(() {
+                      final center = base.dx + _offsets[i].dx + sizes[i] / 2;
+                      var target = i;
+                      var nearest = double.infinity;
+                      for (final other in indices) {
+                        final midpoint = anchors[other]! + sizes[other] / 2;
+                        final distance = (center - midpoint).abs();
+                        if (distance < nearest) {
+                          nearest = distance;
+                          target = other;
+                        }
+                      }
+                      if (target != i) {
+                        final slot = _displayOrder.indexOf(target);
+                        _displayOrder.remove(i);
+                        _displayOrder.insert(slot, i);
+                        _offsets[i] = Offset(0, _offsets[i].dy);
+                      }
+                      _dragged = null;
+                    }),
+                    onPanCancel: () => setState(() => _dragged = null),
+                    child: child,
+                  ),
+                );
+              },
+              child: _ItemBubble(
+                item: _items[i],
+                index: i,
+                size: sizes[i],
+                dark: widget.dark,
+                onTap: () => _manageItem(i),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -257,7 +404,11 @@ class _BubbleInventoryState extends State<BubbleInventory>
               try {
                 final added = await widget.onAddItem();
                 if (mounted && added != null) {
-                  setState(() => _items.add(added));
+                  setState(() {
+                    _displayOrder.add(_items.length);
+                    _items.add(added);
+                    _offsets.add(Offset.zero);
+                  });
                   syncMotion();
                 }
               } finally {
@@ -268,38 +419,7 @@ class _BubbleInventoryState extends State<BubbleInventory>
           Expanded(
             child: _items.isEmpty
                 ? const Center(child: Text('No items here yet.'))
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 144,
-                          mainAxisExtent: 124,
-                        ),
-                    itemCount: _items.length,
-                    itemBuilder: (context, index) => AnimatedBuilder(
-                      animation: _drift,
-                      builder: (context, child) {
-                        final phase = _drift.value * 2 * math.pi;
-                        final seed = index * 2.4;
-                        final drift = MediaQuery.disableAnimationsOf(context)
-                            ? Offset.zero
-                            : Offset(
-                                10 * math.sin(phase + seed) +
-                                    3 * math.sin(2 * phase + seed),
-                                14 * math.cos(phase * (1 + index % 2) + seed),
-                              );
-                        return Transform.translate(offset: drift, child: child);
-                      },
-                      child: Center(
-                        child: _ItemBubble(
-                          item: _items[index],
-                          index: index,
-                          dark: widget.dark,
-                          onTap: () => _manageItem(index),
-                        ),
-                      ),
-                    ),
-                  ),
+                : LayoutBuilder(builder: buildBubbleField),
           ),
         ],
       ),
@@ -311,18 +431,19 @@ class _ItemBubble extends StatelessWidget {
   const _ItemBubble({
     required this.item,
     required this.index,
+    required this.size,
     required this.dark,
     required this.onTap,
   });
 
   final String item;
   final int index;
+  final double size;
   final bool dark;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final size = 72.0 + (index % 3) * 8;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: MediaQuery.disableAnimationsOf(context)
@@ -350,7 +471,10 @@ class _ItemBubble extends StatelessWidget {
           dimension: size,
           child: TextButton(
             style: TextButton.styleFrom(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.symmetric(
+                horizontal: size * .13,
+                vertical: size * .12,
+              ),
               foregroundColor: dark
                   ? const Color(0xfff0f6e5)
                   : const Color(0xff303b53),
@@ -367,11 +491,16 @@ class _ItemBubble extends StatelessWidget {
                   ),
                 ),
                 Flexible(
-                  child: Text(
-                    item,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: size * .70,
+                      child: Text(
+                        item,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13, height: 1.12),
+                      ),
+                    ),
                   ),
                 ),
               ],

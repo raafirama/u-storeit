@@ -133,9 +133,13 @@ class _RoomEditorState extends State<RoomEditor> {
       dark: widget.dark,
       onDrawer: editDrawer,
       onMovePointer: (i, point) {
-        dragOrigin ??= drawers[i];
         final inside = catalogContains(point);
-        if (inside != overCatalog) setState(() => overCatalog = inside);
+        if (dragOrigin == null || inside != overCatalog) {
+          setState(() {
+            dragOrigin ??= drawers[i];
+            overCatalog = inside;
+          });
+        }
       },
       onMoveEnd: finishMove,
       onMove: (i, raw) {
@@ -359,15 +363,10 @@ class _RoomEditorState extends State<RoomEditor> {
                                 fit: StackFit.expand,
                                 children: [
                                   panel,
-                                  if (overCatalog)
-                                    ColoredBox(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .errorContainer,
-                                      child: const Center(
-                                        child: Text(
-                                          'Release to remove furniture',
-                                        ),
+                                  if (dragOrigin != null)
+                                    IgnorePointer(
+                                      child: _RemovalTarget(
+                                        active: overCatalog,
                                       ),
                                     ),
                                 ],
@@ -398,4 +397,75 @@ class _RoomEditorState extends State<RoomEditor> {
       ),
     ),
   );
+}
+
+class _RemovalTarget extends StatelessWidget {
+  const _RemovalTarget({required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = active ? colors.error : colors.primary;
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: CustomPaint(
+        foregroundPainter: _DashedBorder(accent),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              accent.withValues(alpha: active ? .13 : .04),
+              colors.surface.withValues(alpha: active ? .91 : .77),
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.delete_outline_rounded, color: accent, size: 32),
+                const SizedBox(height: 6),
+                Text(
+                  active
+                      ? 'Release to remove furniture'
+                      : 'Drop here to remove',
+                  style: TextStyle(color: colors.onSurface),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedBorder extends CustomPainter {
+  const _DashedBorder(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(1),
+          const Radius.circular(18),
+        ),
+      );
+    final edge = outline.computeMetrics().first;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (double start = 0; start < edge.length; start += 10) {
+      canvas.drawPath(edge.extractPath(start, start + 4), stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorder old) => color != old.color;
 }

@@ -206,18 +206,37 @@ class RoomSceneState extends State<RoomScene> {
                         key: ValueKey(i),
                         builder: (context) {
                           final pos = _location(widget.drawers[i]);
-                          final anchor = cam.project(pos.dx, .78, pos.dy);
-                          final w = math.max(62.0, cam.scale * 1.85);
-                          final h = math.max(52.0, cam.scale * 1.95);
-                          return Positioned(
-                            left: anchor.dx - w / 2,
-                            top: anchor.dy - h / 2,
-                            width: w,
-                            height: h,
+                          final (
+                            width,
+                            height,
+                            depth,
+                          ) = switch (widget.drawers[i].kind) {
+                            Furniture.bed => (1.35, .78, 1.95),
+                            Furniture.sofa => (1.65, 1.05, 1.05),
+                            Furniture.desk => (1.65, 1.03, .98),
+                            Furniture.shelf => (1.25, 1.58, .70),
+                            Furniture.cabinet => (1.12, 1.74, 1.02),
+                            Furniture.drawer => (1.10, 1.22, 1.20),
+                          };
+                          final corners = [
+                            for (final x in [-width / 2, width / 2])
+                              for (final y in [0.0, height])
+                                for (final z in [-depth / 2, depth / 2])
+                                  cam.project(pos.dx + x, y, pos.dy + z),
+                          ];
+                          final bounds = Path()..addPolygon(corners, true);
+                          final body = bounds.getBounds().inflate(4);
+                          return Positioned.fromRect(
+                            rect: Rect.fromCenter(
+                              center: body.center,
+                              width: math.max(64, body.width),
+                              height: math.max(48, body.height),
+                            ),
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => widget.onDrawer(i),
                               child: Listener(
+                                behavior: HitTestBehavior.opaque,
                                 onPointerDown: (event) {
                                   if (widget.onMove != null &&
                                       movingIndex == null) {
