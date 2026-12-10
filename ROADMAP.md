@@ -48,6 +48,9 @@
 - [x] Add a searchable catalog of six rounded furniture models
 - [ ] Implement camera controls
 - [x] Add furniture placement with optional grid snapping
+- [x] Rotate placed furniture in either direction and save its orientation
+- [ ] Later editor polish: offer Undo after removing a piece of furniture
+- [ ] Later accessibility pass: support tapping a catalog piece and then a floor tile to place it
 - [ ] Implement furniture interaction
 - [ ] Connect furniture to inventory database
 - [ ] Add drawer and cabinet animations

@@ -117,9 +117,13 @@ class RoomSceneState extends State<RoomScene> {
         final target = selected != null && selected < widget.drawers.length
             ? _location(widget.drawers[selected]) * f
             : Offset.zero;
+        final facing = selected != null && selected < widget.drawers.length
+            ? -widget.drawers[selected].quarterTurns * math.pi / 2
+            : 0.0;
+        final turn = math.atan2(math.sin(facing - yaw), math.cos(facing - yaw));
         final cam = _Camera(
           bounds.biggest,
-          yaw * (1 - f),
+          yaw + turn * f,
           pitch * (1 - f) + .14 * f,
           zoom * (1 - f) + 2.7 * f,
           target,
@@ -218,11 +222,20 @@ class RoomSceneState extends State<RoomScene> {
                             Furniture.cabinet => (1.12, 1.74, 1.02),
                             Furniture.drawer => (1.10, 1.22, 1.20),
                           };
+                          Offset projectCorner(double x, double y, double z) {
+                            final offset = widget.drawers[i].rotateLocal(x, z);
+                            return cam.project(
+                              pos.dx + offset.dx,
+                              y,
+                              pos.dy + offset.dy,
+                            );
+                          }
+
                           final corners = [
                             for (final x in [-width / 2, width / 2])
                               for (final y in [0.0, height])
                                 for (final z in [-depth / 2, depth / 2])
-                                  cam.project(pos.dx + x, y, pos.dy + z),
+                                  projectCorner(x, y, z),
                           ];
                           final bounds = Path()..addPolygon(corners, true);
                           final body = bounds.getBounds().inflate(4);
@@ -502,21 +515,26 @@ class _RoomPainter extends CustomPainter {
         double h,
         double d,
         Color tint,
-      ) => solid(
-        v.dx + x,
-        y,
-        v.dy + z,
-        w,
-        h,
-        d,
-        highlightFurniture
-            ? Color.lerp(
-                tint,
-                dark ? const Color(0xffbdff42) : const Color(0xff6263e6),
-                .72,
-              )!
-            : tint,
-      );
+      ) {
+        final offset = drawer.rotateLocal(x, z);
+        final sideways = drawer.quarterTurns.isOdd;
+        solid(
+          v.dx + offset.dx,
+          y,
+          v.dy + offset.dy,
+          sideways ? d : w,
+          h,
+          sideways ? w : d,
+          highlightFurniture
+              ? Color.lerp(
+                  tint,
+                  dark ? const Color(0xffbdff42) : const Color(0xff6263e6),
+                  .72,
+                )!
+              : tint,
+        );
+      }
+
       switch (drawer.kind) {
         case Furniture.bed:
           piece(0, 0, 0, 1.35, .42, 1.95, blue);
@@ -550,19 +568,11 @@ class _RoomPainter extends CustomPainter {
         case Furniture.drawer:
           break;
       }
-      solid(v.dx, 0, v.dy, 1.1, 1.22, .97, blue);
+      piece(0, 0, 0, 1.1, 1.22, .97, blue);
       for (var row = 0; row < 2; row++) {
         final slide = row == 1 && i == selected ? open * .48 : 0.0;
-        solid(
-          v.dx,
-          .09 + row * .54,
-          v.dy + .43 + slide / 2,
-          .98,
-          .45,
-          .2 + slide,
-          pink,
-        );
-        solid(v.dx, .22 + row * .54, v.dy + .56 + slide, .31, .055, .07, blue);
+        piece(0, .09 + row * .54, .43 + slide / 2, .98, .45, .2 + slide, pink);
+        piece(0, .22 + row * .54, .56 + slide, .31, .055, .07, blue);
       }
     }
     solids.sort((a, b) => a.depth.compareTo(b.depth));

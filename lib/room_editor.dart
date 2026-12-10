@@ -104,12 +104,7 @@ class _RoomEditorState extends State<RoomEditor> {
     );
     if (mounted && result != null) {
       setState(
-        () => drawers[drawers.indexOf(piece)] = RoomDrawer(
-          result,
-          piece.position,
-          piece.items,
-          piece.kind,
-        ),
+        () => drawers[drawers.indexOf(piece)] = piece.copyWith(name: result),
       );
     }
   }
@@ -146,7 +141,7 @@ class _RoomEditorState extends State<RoomEditor> {
         if (overCatalog) return;
         final d = drawers[i], p = constrainPosition(raw);
         if (p != d.position) {
-          setState(() => drawers[i] = RoomDrawer(d.name, p, d.items, d.kind));
+          setState(() => drawers[i] = d.copyWith(position: p));
         }
       },
     ),
@@ -165,6 +160,21 @@ class _RoomEditorState extends State<RoomEditor> {
               title: Text(
                 d.name,
                 style: Theme.of(context).textTheme.titleMedium,
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Rotate left',
+                    icon: const Icon(Icons.rotate_left),
+                    onPressed: () => Navigator.pop(context, 'left'),
+                  ),
+                  IconButton(
+                    tooltip: 'Rotate right',
+                    icon: const Icon(Icons.rotate_right),
+                    onPressed: () => Navigator.pop(context, 'right'),
+                  ),
+                ],
               ),
             ),
             ListTile(
@@ -187,6 +197,14 @@ class _RoomEditorState extends State<RoomEditor> {
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'left' || action == 'right') {
+      setState(
+        () => drawers[index] = d.copyWith(
+          quarterTurns: d.quarterTurns + (action == 'right' ? 1 : -1),
+        ),
+      );
+      return;
+    }
     if (action == 'delete') {
       await removeDrawer(index);
       return;
@@ -203,9 +221,7 @@ class _RoomEditorState extends State<RoomEditor> {
       initial: d.name,
     );
     if (mounted && result != null) {
-      setState(
-        () => drawers[index] = RoomDrawer(result, d.position, d.items, d.kind),
-      );
+      setState(() => drawers[index] = d.copyWith(name: result));
     }
   }
 
@@ -243,9 +259,7 @@ class _RoomEditorState extends State<RoomEditor> {
   Future<void> openStorage(int index) async {
     final d = drawers[index];
     void updateItems(List<String> items) {
-      setState(
-        () => drawers[index] = RoomDrawer(d.name, d.position, items, d.kind),
-      );
+      setState(() => drawers[index] = d.copyWith(items: items));
     }
 
     await showModalBottomSheet<void>(

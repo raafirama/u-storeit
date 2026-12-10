@@ -47,12 +47,7 @@ class _Room {
   Iterable<String> get items => drawers.expand((d) => d.items);
   _Room withItems(int index, List<String> items) {
     final updated = List.of(drawers);
-    updated[index] = RoomDrawer(
-      drawers[index].name,
-      drawers[index].position,
-      items,
-      drawers[index].kind,
-    );
+    updated[index] = drawers[index].copyWith(items: items);
     return _Room.withDrawers(name, updated);
   }
 

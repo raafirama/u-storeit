@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:u_storeit/room_scene.dart';
+import 'package:u_storeit/room_drawer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,52 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
   }
+
+  test(
+    'legacy furniture faces forward and quarter turns wrap in both directions',
+    () {
+      final piece = RoomDrawer.fromJson({
+        'name': 'Bed',
+        'kind': 'bed',
+        'x': .5,
+        'y': .5,
+        'items': ['Shirt'],
+      });
+      expect(piece.quarterTurns, 0);
+      final left = piece.copyWith(quarterTurns: -1);
+      expect(left.rotateLocal(0, 1), const Offset(1, 0));
+      final right = left.copyWith(quarterTurns: left.quarterTurns + 2);
+      expect(right.rotateLocal(0, 1), const Offset(-1, 0));
+      expect(
+        right.copyWith(quarterTurns: 4).rotateLocal(0, 1),
+        const Offset(0, 1),
+      );
+    },
+  );
+
+  testWidgets('rotating furniture survives saving and reopening the app', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drawer · 8').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Rotate right'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    SharedPreferences.resetStatic();
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    final drawer = tester
+        .widget<RoomScene>(find.byType(RoomScene).hitTestable())
+        .drawers
+        .first;
+    expect(drawer.quarterTurns, 1);
+    expect(drawer.items, hasLength(8));
+  });
 
   testWidgets('confirms deleting furniture and persists an empty room', (
     tester,
