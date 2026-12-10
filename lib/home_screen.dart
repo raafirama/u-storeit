@@ -5,6 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'name_dialog.dart';
 import 'room_stage.dart';
+import 'room_editor.dart';
+import 'item_emoji.dart';
+import 'room_drawer.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -22,15 +25,33 @@ class HomeScreen extends StatefulWidget {
 
 class _Room {
   _Room(this.name, [List<String> sampleItems = const []])
-    : items = List.of(sampleItems);
+    : drawers = [
+        RoomDrawer('Drawer', const Offset(.12, .60), List.of(sampleItems)),
+      ];
 
-  factory _Room.fromJson(Map<String, dynamic> json) =>
-      _Room(json['name'] as String, List<String>.from(json['items'] as List));
-
+  _Room.withDrawers(this.name, this.drawers);
+  factory _Room.fromJson(Map<String, dynamic> json) {
+    if (!json.containsKey('drawers')) {
+      return _Room(
+        json['name'] as String,
+        List<String>.from(json['items'] as List),
+      );
+    }
+    return _Room.withDrawers(json['name'] as String, [
+      for (final d in json['drawers'] as List)
+        RoomDrawer.fromJson(d as Map<String, dynamic>),
+    ]);
+  }
   final String name;
-  final List<String> items;
+  final List<RoomDrawer> drawers;
+  Iterable<String> get items => drawers.expand((d) => d.items);
+  _Room withItems(int index, List<String> items) {
+    final updated = List.of(drawers);
+    updated[index] = drawers[index].copyWith(items: items);
+    return _Room.withDrawers(name, updated);
+  }
 
-  Map<String, Object> toJson() => {'name': name, 'items': items};
+  Map<String, Object> toJson() => {'name': name, 'drawers': drawers};
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -61,6 +82,7 @@ class _HomeScreenState extends State<HomeScreen> {
   SharedPreferences? _storage;
   bool _loadFailed = false;
   bool _saving = false;
+  bool _choosingFurniture = false;
 
   List<_Room> get _rooms => _profiles[_profile]!;
   _Room get _room => _rooms[_roomIndex];
@@ -129,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _selectProfile(String profile) {
     if (_profile == profile) return;
     setState(() {
+      _choosingFurniture = false;
       _profile = profile;
       _roomIndex = 0;
     });
@@ -164,54 +187,81 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_saving) return;
     final profile = _profile;
     final index = _roomIndex;
+    setState(() => _choosingFurniture = false);
     final room = _room;
-    final name = await showNameDialog(
-      context,
-      'Edit room',
-      'Room name',
-      'Save',
-      initial: room.name,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => RoomEditor(
+          name: room.name,
+          drawers: room.drawers,
+          dark: dark,
+          onSave: (name, drawers) => _saveInventory(
+            _replaceRoom(profile, index, _Room.withDrawers(name, drawers)),
+          ),
+        ),
+      ),
     );
-    if (!mounted || name == null) return;
-    await _saveInventory(_replaceRoom(profile, index, _Room(name, room.items)));
   }
 
-  Future<void> _addItem() async {
+  void _chooseFurniture() {
     if (_saving) return;
-    final profile = _profile;
-    final index = _roomIndex;
-    final room = _room;
-    final name = await showNameDialog(context, 'Add item', 'Item name', 'Add');
-    if (!mounted || name == null) return;
+    if (_room.drawers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add furniture in Edit room first.')),
+      );
+      return;
+    }
+    setState(() => _choosingFurniture = !_choosingFurniture);
+  }
+
+  Future<String?> _addItem(String profile, int index, int drawerIndex) async {
+    if (_saving) return null;
+    setState(() => _choosingFurniture = false);
+    final room = _profiles[profile]![index];
+    final drawer = room.drawers[drawerIndex];
+    final name = await showNameDialog(
+      context,
+      'Add to ${drawer.name}',
+      'Item name',
+      'Add',
+    );
+    if (!mounted || name == null) return null;
     final saved = await _saveInventory(
-      _replaceRoom(profile, index, _Room(room.name, [...room.items, name])),
+      _replaceRoom(
+        profile,
+        index,
+        room.withItems(drawerIndex, [...drawer.items, name]),
+      ),
     );
-    if (!mounted || !saved) return;
+    if (!mounted || !saved) return null;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Added to the drawer in ${room.name}.')),
+      SnackBar(content: Text('Added to ${drawer.name} in ${room.name}.')),
     );
+    return name;
   }
 
   Future<bool> _updateItem(
     String profile,
     int roomIndex,
+    int drawerIndex,
     int itemIndex,
     String? name,
   ) {
     final room = _profiles[profile]![roomIndex];
-    final items = List.of(room.items);
+    final items = List.of(room.drawers[drawerIndex].items);
     if (name == null) {
       items.removeAt(itemIndex);
     } else {
       items[itemIndex] = name;
     }
     return _saveInventory(
-      _replaceRoom(profile, roomIndex, _Room(room.name, items)),
+      _replaceRoom(profile, roomIndex, room.withItems(drawerIndex, items)),
     );
   }
 
   void _search() {
-    showSearch<void>(context: context, delegate: _InventorySearch(_rooms));
+    showSearch<void>(context: context, delegate: _InventorySearch(_profiles));
   }
 
   void _settings() {
@@ -420,19 +470,25 @@ class _HomeScreenState extends State<HomeScreen> {
                               children: [
                                 RoomStage(
                                   key: _stageKey,
-                                  asset: 'assets/room/$themeAsset.svg',
                                   dark: dark,
-                                  items: _room.items,
+                                  drawers: _room.drawers,
                                   onEdit: _editRoom,
-                                  onUpdateItem: (index, name) => _updateItem(
-                                    profile,
-                                    roomIndex,
-                                    index,
-                                    name,
-                                  ),
+                                  choosingFurniture: _choosingFurniture,
+                                  onAddItem: (drawerIndex) =>
+                                      _addItem(profile, roomIndex, drawerIndex),
+                                  onUpdateItem: (drawerIndex, index, name) =>
+                                      _updateItem(
+                                        profile,
+                                        roomIndex,
+                                        drawerIndex,
+                                        index,
+                                        name,
+                                      ),
                                 ),
                                 Text(
-                                  'Drag to rotate · pinch to zoom',
+                                  _choosingFurniture
+                                      ? 'Tap highlighted furniture to add your item'
+                                      : 'Drag to rotate · pinch to zoom',
                                   style: TextStyle(color: muted, fontSize: 11),
                                 ),
                               ],
@@ -462,7 +518,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         tooltip: 'Choose room',
                                         initialValue: _roomIndex,
                                         onSelected: (index) {
-                                          setState(() => _roomIndex = index);
+                                          setState(() {
+                                            _roomIndex = index;
+                                            _choosingFurniture = false;
+                                          });
                                           _stageKey.currentState?.reset();
                                         },
                                         itemBuilder: (context) => [
@@ -564,11 +623,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   foregroundColor: controlInk,
                                   minimumSize: const Size(0, 50),
                                 ),
-                                onPressed: _addItem,
-                                icon: const Icon(Icons.add, size: 19),
-                                label: const Text(
-                                  'Add item',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                onPressed: _chooseFurniture,
+                                icon: Icon(
+                                  _choosingFurniture ? Icons.close : Icons.add,
+                                  size: 19,
+                                ),
+                                label: Text(
+                                  _choosingFurniture ? 'Cancel' : 'Add item',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ],
@@ -631,9 +695,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
 }
 
 class _InventorySearch extends SearchDelegate<void> {
-  _InventorySearch(this.rooms) : super(searchFieldLabel: 'Find something...');
+  _InventorySearch(this.profiles)
+    : super(searchFieldLabel: 'Find something...');
 
-  final List<_Room> rooms;
+  final Map<String, List<_Room>> profiles;
 
   @override
   List<Widget> buildActions(BuildContext context) => [
@@ -656,17 +721,56 @@ class _InventorySearch extends SearchDelegate<void> {
 
   Widget _matches(BuildContext context) {
     final term = query.trim().toLowerCase();
-    final matches = [
-      for (final room in rooms)
-        for (final item in room.items)
-          if (item.toLowerCase().contains(term)) (item, room.name),
-    ];
-    if (matches.isEmpty) return const Center(child: Text('No items found'));
+    final rows = <({String title, String? furniture})>[];
+    for (final profile in profiles.entries) {
+      for (final room in profile.value) {
+        var hasHeading = false;
+        for (final piece in room.drawers) {
+          for (final item in piece.items) {
+            if (!item.toLowerCase().contains(term)) continue;
+            if (!hasHeading) {
+              rows.add((
+                title: '${profile.key} · ${room.name}',
+                furniture: null,
+              ));
+              hasHeading = true;
+            }
+            rows.add((title: item, furniture: piece.name));
+          }
+        }
+      }
+    }
+    if (rows.isEmpty) return const Center(child: Text('No items found'));
     return ListView.builder(
-      itemCount: matches.length,
+      itemCount: rows.length,
       itemBuilder: (context, index) {
-        final (item, room) = matches[index];
-        return ListTile(title: Text(item), subtitle: Text('$room · Drawer'));
+        final row = rows[index];
+        if (row.furniture == null) {
+          return Semantics(
+            header: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    row.title,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return ListTile(
+          leading: ExcludeSemantics(child: Text(itemEmoji(row.title))),
+          title: Text(row.title),
+          subtitle: Text(row.furniture!),
+        );
       },
     );
   }
