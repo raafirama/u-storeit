@@ -1,12 +1,16 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+
+import 'inventory_item.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'item_dialog.dart';
 import 'name_dialog.dart';
 import 'room_stage.dart';
 import 'room_editor.dart';
-import 'item_emoji.dart';
+import 'item_photos_stub.dart' if (dart.library.io) 'item_photos_io.dart';
 import 'room_drawer.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -26,7 +30,11 @@ class HomeScreen extends StatefulWidget {
 class _Room {
   _Room(this.name, [List<String> sampleItems = const []])
     : drawers = [
-        RoomDrawer('Drawer', const Offset(.12, .60), List.of(sampleItems)),
+        RoomDrawer(
+          'Drawer',
+          const Offset(.12, .60),
+          sampleItems.map((name) => InventoryItem(name)).toList(),
+        ),
       ];
 
   _Room.withDrawers(this.name, this.drawers);
@@ -44,8 +52,8 @@ class _Room {
   }
   final String name;
   final List<RoomDrawer> drawers;
-  Iterable<String> get items => drawers.expand((d) => d.items);
-  _Room withItems(int index, List<String> items) {
+  Iterable<InventoryItem> get items => drawers.expand((d) => d.items);
+  _Room withItems(int index, List<InventoryItem> items) {
     final updated = List.of(drawers);
     updated[index] = drawers[index].copyWith(items: items);
     return _Room.withDrawers(name, updated);
@@ -113,6 +121,16 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         if (!mounted) return;
         _profiles = restored;
+      }
+      try {
+        await prepareItemPhotos({
+          for (final rooms in _profiles.values)
+            for (final room in rooms)
+              for (final item in room.items)
+                if (item.photo != null) item.photo!,
+        });
+      } catch (_) {
+        // Inventory stays usable if photo storage is temporarily unavailable.
       }
       if (mounted) setState(() => _storage = storage);
     } catch (_) {
@@ -215,17 +233,16 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _choosingFurniture = !_choosingFurniture);
   }
 
-  Future<String?> _addItem(String profile, int index, int drawerIndex) async {
+  Future<InventoryItem?> _addItem(
+    String profile,
+    int index,
+    int drawerIndex,
+  ) async {
     if (_saving) return null;
     setState(() => _choosingFurniture = false);
     final room = _profiles[profile]![index];
     final drawer = room.drawers[drawerIndex];
-    final name = await showNameDialog(
-      context,
-      'Add to ${drawer.name}',
-      'Item name',
-      'Add',
-    );
+    final name = await showItemDialog(context, 'Add to ${drawer.name}', 'Add');
     if (!mounted || name == null) return null;
     final saved = await _saveInventory(
       _replaceRoom(
@@ -246,7 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
     int roomIndex,
     int drawerIndex,
     int itemIndex,
-    String? name,
+    InventoryItem? name,
   ) {
     final room = _profiles[profile]![roomIndex];
     final items = List.of(room.drawers[drawerIndex].items);
@@ -721,21 +738,22 @@ class _InventorySearch extends SearchDelegate<void> {
 
   Widget _matches(BuildContext context) {
     final term = query.trim().toLowerCase();
-    final rows = <({String title, String? furniture})>[];
+    final rows = <({String title, String? furniture, InventoryItem? item})>[];
     for (final profile in profiles.entries) {
       for (final room in profile.value) {
         var hasHeading = false;
         for (final piece in room.drawers) {
           for (final item in piece.items) {
-            if (!item.toLowerCase().contains(term)) continue;
+            if (!item.name.toLowerCase().contains(term)) continue;
             if (!hasHeading) {
               rows.add((
                 title: '${profile.key} · ${room.name}',
                 furniture: null,
+                item: null,
               ));
               hasHeading = true;
             }
-            rows.add((title: item, furniture: piece.name));
+            rows.add((title: item.name, furniture: piece.name, item: item));
           }
         }
       }
@@ -767,7 +785,7 @@ class _InventorySearch extends SearchDelegate<void> {
           );
         }
         return ListTile(
-          leading: ExcludeSemantics(child: Text(itemEmoji(row.title))),
+          leading: ExcludeSemantics(child: ItemPicture(row.item!, size: 32)),
           title: Text(row.title),
           subtitle: Text(row.furniture!),
         );

@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'inventory_item.dart';
+
 import 'furniture.dart';
 import 'furniture_catalog.dart';
 import 'room_scene.dart';
 import 'room_stage.dart';
 
+import 'item_dialog.dart';
 import 'name_dialog.dart';
 import 'room_drawer.dart';
 
@@ -258,7 +261,7 @@ class _RoomEditorState extends State<RoomEditor> {
 
   Future<void> openStorage(int index) async {
     final d = drawers[index];
-    void updateItems(List<String> items) {
+    void updateItems(List<InventoryItem> items) {
       setState(() => drawers[index] = d.copyWith(items: items));
     }
 
@@ -271,12 +274,7 @@ class _RoomEditorState extends State<RoomEditor> {
         items: d.items,
         dark: widget.dark,
         onAddItem: () async {
-          final item = await showNameDialog(
-            context,
-            'Add to ${d.name}',
-            'Item name',
-            'Add',
-          );
+          final item = await showItemDialog(context, 'Add to ${d.name}', 'Add');
           if (mounted && item != null) {
             updateItems([...drawers[index].items, item]);
           }

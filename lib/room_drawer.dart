@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'inventory_item.dart';
+
 import 'furniture.dart';
 
 class RoomDrawer {
@@ -17,7 +19,7 @@ class RoomDrawer {
   RoomDrawer copyWith({
     String? name,
     Offset? position,
-    List<String>? items,
+    List<InventoryItem>? items,
     int? quarterTurns,
   }) => RoomDrawer(
     name ?? this.name,
@@ -37,12 +39,12 @@ class RoomDrawer {
   final String name;
   // Fraction of available travel, so the whole drawer stays on screen.
   final Offset position;
-  final List<String> items;
+  final List<InventoryItem> items;
 
   factory RoomDrawer.fromJson(Map<String, dynamic> json) => RoomDrawer(
     json['name'] as String,
     Offset((json['x'] as num).toDouble(), (json['y'] as num).toDouble()),
-    List<String>.from(json['items'] as List),
+    (json['items'] as List).map(InventoryItem.fromJson).toList(),
     Furniture.values.firstWhere(
       (f) => f.name == json['kind'],
       orElse: () => Furniture.drawer,

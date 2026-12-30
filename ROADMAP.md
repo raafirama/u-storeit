@@ -33,7 +33,8 @@
 - [ ] Implement nested folders
 - [ ] Implement item creation and editing
 - [ ] Implement item deletion and movement
-- [ ] Add optional camera and gallery photos during item creation and inspection
+- [x] Add optional camera and gallery photos during mobile item creation and inspection
+- [ ] Verify camera capture and gallery selection on an Android device
 - [x] Show an automatic item emoji when adding an item by name
 - [x] Search every profile and group results by room
 - [ ] Add customization options

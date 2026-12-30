@@ -4,10 +4,11 @@ import 'package:flutter/gestures.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'room_scene.dart';
-import 'item_emoji.dart';
+import 'inventory_item.dart';
 
-import 'name_dialog.dart';
+import 'room_scene.dart';
+
+import 'item_dialog.dart';
 import 'room_drawer.dart';
 
 class RoomStage extends StatefulWidget {
@@ -25,8 +26,8 @@ class RoomStage extends StatefulWidget {
   final List<RoomDrawer> drawers;
   final VoidCallback onEdit;
   final bool choosingFurniture;
-  final Future<String?> Function(int) onAddItem;
-  final Future<bool> Function(int drawerIndex, int index, String? name)
+  final Future<InventoryItem?> Function(int) onAddItem;
+  final Future<bool> Function(int drawerIndex, int index, InventoryItem? name)
   onUpdateItem;
 
   @override
@@ -134,11 +135,11 @@ class BubbleInventory extends StatefulWidget {
     required this.onUpdateItem,
   });
 
-  final Future<String?> Function() onAddItem;
+  final Future<InventoryItem?> Function() onAddItem;
   final String title;
-  final List<String> items;
+  final List<InventoryItem> items;
   final bool dark;
-  final Future<bool> Function(int index, String? name) onUpdateItem;
+  final Future<bool> Function(int index, InventoryItem? name) onUpdateItem;
 
   @override
   State<BubbleInventory> createState() => _BubbleInventoryState();
@@ -195,8 +196,14 @@ class _BubbleInventoryState extends State<BubbleInventory>
       final action = await showDialog<_ItemAction>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(item),
-          content: Text('Stored in ${widget.title}'),
+          title: Text(item.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (item.photo != null) ItemPicture(item, size: 160),
+              Text('Stored in ${widget.title}'),
+            ],
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -216,10 +223,9 @@ class _BubbleInventoryState extends State<BubbleInventory>
       if (!mounted || action == null) return;
 
       if (action == _ItemAction.edit) {
-        final name = await showNameDialog(
+        final name = await showItemDialog(
           context,
           'Edit item',
-          'Item name',
           'Save',
           initial: item,
         );
@@ -231,7 +237,7 @@ class _BubbleInventoryState extends State<BubbleInventory>
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Delete item?'),
-            content: Text('Remove “$item” from this drawer?'),
+            content: Text('Remove “${item.name}” from this drawer?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -271,7 +277,7 @@ class _BubbleInventoryState extends State<BubbleInventory>
       for (final item in _items)
         math.min(
           width,
-          (78 + 2.5 * item.characters.length).clamp(84.0, 148.0) *
+          (78 + 2.5 * item.name.characters.length).clamp(84.0, 148.0) *
               scale.clamp(1.0, 1.5),
         ),
     ];
@@ -436,7 +442,7 @@ class _ItemBubble extends StatelessWidget {
     required this.onTap,
   });
 
-  final String item;
+  final InventoryItem item;
   final int index;
   final double size;
   final bool dark;
@@ -484,19 +490,14 @@ class _ItemBubble extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ExcludeSemantics(
-                  child: Text(
-                    itemEmoji(item),
-                    style: const TextStyle(fontSize: 19),
-                  ),
-                ),
+                ExcludeSemantics(child: ItemPicture(item, size: size * .32)),
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: SizedBox(
                       width: size * .70,
                       child: Text(
-                        item,
+                        item.name,
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 13, height: 1.12),
                       ),
