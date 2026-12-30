@@ -5,6 +5,10 @@ import 'inventory_item.dart';
 import 'item_emoji.dart';
 import 'item_photos_stub.dart' if (dart.library.io) 'item_photos_io.dart';
 
+export 'item_photos_stub.dart'
+    if (dart.library.io) 'item_photos_io.dart'
+    show supportsItemPhotos;
+
 class ItemPicture extends StatelessWidget {
   const ItemPicture(this.item, {required this.size, super.key});
   final InventoryItem item;
@@ -51,6 +55,8 @@ Future<InventoryItem?> showItemDialog(
     builder: (context) => StatefulBuilder(
       builder: (context, refresh) {
         Future<void> pick(ImageSource source) async {
+          if (busy) return;
+          FocusScope.of(context).unfocus();
           refresh(() {
             busy = true;
             error = null;
@@ -79,7 +85,7 @@ Future<InventoryItem?> showItemDialog(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
-                autofocus: true,
+                autofocus: initial == null,
                 initialValue: name,
                 maxLength: 40,
                 decoration: const InputDecoration(labelText: 'Item name'),
@@ -88,30 +94,55 @@ Future<InventoryItem?> showItemDialog(
               ),
               if (supportsItemPhotos || photoPicker != null) ...[
                 if (photo != null)
-                  ItemPicture(InventoryItem(name, photo: photo), size: 72),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: 'Take photo',
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      onPressed: busy ? null : () => pick(ImageSource.camera),
+                  Row(
+                    children: [
+                      ItemPicture(InventoryItem(name, photo: photo), size: 56),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => refresh(() {
+                                  photo = null;
+                                  error = null;
+                                }),
+                          child: const Text('Remove photo'),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'Photo (optional)',
+                      style: Theme.of(context).textTheme.labelLarge,
                     ),
-                    IconButton(
-                      tooltip: 'Choose photo',
-                      icon: const Icon(Icons.photo_library_outlined),
+                  ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      icon: const Icon(Icons.photo_library_outlined, size: 19),
+                      label: const Text('Gallery'),
                       onPressed: busy ? null : () => pick(ImageSource.gallery),
                     ),
-                    if (photo != null)
-                      IconButton(
-                        tooltip: 'Remove photo',
-                        icon: const Icon(Icons.close),
-                        onPressed: busy
-                            ? null
-                            : () => refresh(() => photo = null),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                       ),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 19),
+                      label: const Text('Camera'),
+                      onPressed: busy ? null : () => pick(ImageSource.camera),
+                    ),
                   ],
                 ),
+                if (busy) const LinearProgressIndicator(),
                 if (error != null) Text(error!),
               ],
             ],

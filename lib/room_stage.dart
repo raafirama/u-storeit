@@ -44,7 +44,11 @@ class RoomStageState extends State<RoomStage>
   final _sceneKey = GlobalKey<RoomSceneState>();
   int? _selected;
   bool _busy = false;
-  void reset() => _sceneKey.currentState?.reset();
+  void reset() {
+    // A room switch or camera reset can interrupt a drawer transition.
+    if (_opening.isAnimating) _opening.reset();
+    _sceneKey.currentState?.reset();
+  }
 
   @override
   void dispose() {
@@ -65,7 +69,12 @@ class RoomStageState extends State<RoomStage>
       if (!MediaQuery.disableAnimationsOf(context)) {
         await _opening.forward().orCancel;
       }
-      if (!mounted) return;
+      if (!mounted ||
+          ModalRoute.isCurrentOf(context) == false ||
+          widget.choosingFurniture ||
+          !identical(widget.drawers.elementAtOrNull(drawerIndex), drawer)) {
+        return;
+      }
       await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -160,7 +169,9 @@ class _BubbleInventoryState extends State<BubbleInventory>
   }
 
   void syncMotion() {
-    if (MediaQuery.disableAnimationsOf(context) || _items.isEmpty) {
+    if (_managingItem ||
+        MediaQuery.disableAnimationsOf(context) ||
+        _items.isEmpty) {
       _drift.stop();
     } else if (!_drift.isAnimating) {
       _drift.repeat();
@@ -191,17 +202,27 @@ class _BubbleInventoryState extends State<BubbleInventory>
   Future<void> _manageItem(int index) async {
     if (_managingItem) return;
     _managingItem = true;
+    syncMotion();
     try {
       final item = _items[index];
       final action = await showDialog<_ItemAction>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: Text(item.name),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (item.photo != null) ItemPicture(item, size: 160),
               Text('Stored in ${widget.title}'),
+              if (supportsItemPhotos)
+                TextButton.icon(
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: Text(
+                    item.photo == null ? 'Add photo' : 'Change photo',
+                  ),
+                  onPressed: () => Navigator.pop(context, _ItemAction.edit),
+                ),
             ],
           ),
           actions: [
@@ -262,11 +283,11 @@ class _BubbleInventoryState extends State<BubbleInventory>
             _offsets.removeAt(index);
             _dragged = null;
           });
-          syncMotion();
         }
       }
     } finally {
       _managingItem = false;
+      if (mounted) syncMotion();
     }
   }
 
@@ -407,6 +428,7 @@ class _BubbleInventoryState extends State<BubbleInventory>
             onPressed: () async {
               if (_managingItem) return;
               _managingItem = true;
+              syncMotion();
               try {
                 final added = await widget.onAddItem();
                 if (mounted && added != null) {
@@ -415,10 +437,10 @@ class _BubbleInventoryState extends State<BubbleInventory>
                     _items.add(added);
                     _offsets.add(Offset.zero);
                   });
-                  syncMotion();
                 }
               } finally {
                 _managingItem = false;
+                if (mounted) syncMotion();
               }
             },
           ),

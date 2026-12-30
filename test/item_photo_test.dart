@@ -25,6 +25,9 @@ void main() {
   testWidgets('choose, cancel replacement, and remove an item photo', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 850);
+    addTearDown(tester.view.reset);
     InventoryItem? saved;
     final sources = <ImageSource>[];
     await tester.pumpWidget(
@@ -56,15 +59,21 @@ void main() {
     }
 
     await tap(find.text('Open'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 330);
     await tester.enterText(find.byType(TextFormField), 'Fortnite shirt');
-    await tap(find.byTooltip('Choose photo'));
-    await tap(find.byTooltip('Take photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gallery').hitTestable(), findsOneWidget);
+    expect(find.text('Camera').hitTestable(), findsOneWidget);
+    await tap(find.text('Gallery'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tap(find.text('Camera'));
     await tap(find.text('Save'));
     expect(sources, [ImageSource.gallery, ImageSource.camera]);
     expect(saved?.name, 'Fortnite shirt');
     expect(saved?.photo, 'item-1-2');
     await tap(find.text('Open'));
-    await tap(find.byTooltip('Remove photo'));
+    await tap(find.text('Remove photo'));
     await tap(find.text('Save'));
     expect(saved?.name, 'Fortnite shirt');
     expect(saved?.photo, isNull);

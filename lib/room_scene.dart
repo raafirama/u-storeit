@@ -12,9 +12,11 @@ class _Camera {
   _Camera(Size size, double yaw, this.pitch, double zoom, this.target)
     : c = math.cos(yaw),
       s = math.sin(yaw),
+      sinPitch = math.sin(pitch),
+      cosPitch = math.cos(pitch),
       scale = size.shortestSide * zoom / 9.4,
       origin = size.center(Offset.zero);
-  final double c, s, pitch, scale;
+  final double c, s, pitch, scale, sinPitch, cosPitch;
   final Offset origin;
   final Offset target;
 
@@ -23,13 +25,37 @@ class _Camera {
       origin +
       Offset(
         ((x - target.dx) * c - (z - target.dy) * s) * scale,
-        (depth(x - target.dx, z - target.dy) * math.sin(pitch) -
-                (y - .95) * math.cos(pitch)) *
+        (depth(x - target.dx, z - target.dy) * sinPitch -
+                (y - .95) * cosPitch) *
             scale,
       );
+
+  Rect hitBox(RoomDrawer drawer) {
+    final (width, height, length) = switch (drawer.kind) {
+      Furniture.bed => (1.35, .78, 1.95),
+      Furniture.sofa => (1.65, 1.05, 1.05),
+      Furniture.desk => (1.65, 1.03, .98),
+      Furniture.shelf => (1.25, 1.58, .70),
+      Furniture.cabinet => (1.12, 1.74, 1.02),
+      Furniture.drawer => (1.10, 1.22, 1.20),
+    };
+    // Project the three box axes directly. Quarter turns swap the floor axes.
+    final (w, d) = drawer.quarterTurns.isOdd
+        ? (length, width)
+        : (width, length);
+    final pos = _location(drawer);
+    final horizontal = w * c.abs() + d * s.abs();
+    final vertical = (w * s.abs() + d * c.abs()) * sinPitch + height * cosPitch;
+    return Rect.fromCenter(
+      center: project(pos.dx, height / 2, pos.dy),
+      width: math.max(64, horizontal * scale + 8),
+      height: math.max(48, vertical * scale + 8),
+    );
+  }
+
   Offset floorDelta(Offset delta) {
     final side = delta.dx / scale;
-    final forward = delta.dy / (scale * math.sin(pitch));
+    final forward = delta.dy / (scale * sinPitch);
     return Offset(c * side + s * forward, -s * side + c * forward) / 4.8;
   }
 }
@@ -107,6 +133,73 @@ class RoomSceneState extends State<RoomScene> {
     zoom = 1;
   });
 
+  void _startGesture(ScaleStartDetails event) {
+    initialZoom = zoom;
+    if (event.pointerCount > 1) endMove(null);
+    if (movingIndex case final i?) {
+      rawPosition = widget.drawers[i].position;
+    }
+  }
+
+  void _updateGesture(ScaleUpdateDetails event, _Camera camera) {
+    if (event.pointerCount > 1 || event.scale != 1) {
+      endMove(null);
+      final next = (initialZoom * event.scale).clamp(.6, 2.5);
+      if (next != zoom) setState(() => zoom = next);
+      return;
+    }
+    if (movingIndex case final i?) {
+      dragging = true;
+      widget.onMovePointer?.call(i, event.focalPoint);
+      rawPosition += camera.floorDelta(event.focalPointDelta);
+      widget.onMove?.call(i, rawPosition);
+      return;
+    }
+
+    final delta = event.focalPointDelta;
+    final nextPitch = (pitch + delta.dy / 220).clamp(.23, .95);
+    if (delta.dx == 0 && nextPitch == pitch) return;
+    setState(() {
+      yaw = (yaw + delta.dx / 120) % (2 * math.pi);
+      if (yaw > math.pi) yaw -= 2 * math.pi;
+      pitch = nextPitch;
+    });
+  }
+
+  Widget _roomGestures(BuildContext context, _Camera camera, Widget child) {
+    // Scale normally requires twice the movement of a vertical scroll. Match
+    // the page's threshold so a swipe inside the room controls the camera.
+    final slop = MediaQuery.gestureSettingsOf(context).touchSlop ?? kTouchSlop;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      gestures: {
+        ScaleGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<ScaleGestureRecognizer>(
+              ScaleGestureRecognizer.new,
+              (gesture) {
+                gesture
+                  ..gestureSettings = DeviceGestureSettings(touchSlop: slop / 2)
+                  ..trackpadScrollCausesScale = true
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = _startGesture
+                  ..onUpdate = (event) => _updateGesture(event, camera);
+              },
+            ),
+        if (widget.onEdit != null)
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+                LongPressGestureRecognizer.new,
+                (gesture) {
+                  gesture
+                    ..gestureSettings = MediaQuery.gestureSettingsOf(context)
+                    ..onLongPress = widget.onEdit;
+                },
+              ),
+      },
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: 396 / 374,
@@ -128,12 +221,13 @@ class RoomSceneState extends State<RoomScene> {
           zoom * (1 - f) + 2.7 * f,
           target,
         );
-        final order = List.generate(widget.drawers.length, (i) => i)
-          ..sort((a, b) {
-            final p = _location(widget.drawers[a]),
-                q = _location(widget.drawers[b]);
-            return cam.depth(p.dx, p.dy).compareTo(cam.depth(q.dx, q.dy));
-          });
+        final positions = [
+          if (f == 0)
+            for (final drawer in widget.drawers) _location(drawer),
+        ];
+        final depths = [for (final pos in positions) cam.depth(pos.dx, pos.dy)];
+        final order = List.generate(depths.length, (i) => i)
+          ..sort((a, b) => depths[a].compareTo(depths[b]));
         return ClipRect(
           child: Listener(
             onPointerDown: (event) {
@@ -159,37 +253,10 @@ class RoomSceneState extends State<RoomScene> {
                 });
               }
             },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onLongPress: widget.onEdit,
-              trackpadScrollCausesScale: true,
-              dragStartBehavior: DragStartBehavior.down,
-              onScaleStart: (event) {
-                initialZoom = zoom;
-                if (event.pointerCount > 1) endMove(null);
-                if (movingIndex case final i?) {
-                  rawPosition = widget.drawers[i].position;
-                }
-              },
-              onScaleUpdate: (event) => setState(() {
-                if (event.pointerCount > 1 || event.scale != 1) {
-                  endMove(null);
-                  zoom = (initialZoom * event.scale).clamp(.6, 2.5);
-                } else if (movingIndex case final i?) {
-                  dragging = true;
-                  widget.onMovePointer?.call(i, event.focalPoint);
-                  rawPosition += cam.floorDelta(event.focalPointDelta);
-                  widget.onMove?.call(i, rawPosition);
-                } else {
-                  yaw = (yaw + event.focalPointDelta.dx / 120) % (2 * math.pi);
-                  if (yaw > math.pi) yaw -= 2 * math.pi;
-                  pitch = (pitch + event.focalPointDelta.dy / 220).clamp(
-                    .23,
-                    .95,
-                  );
-                }
-              }),
-              child: Stack(
+            child: _roomGestures(
+              context,
+              cam,
+              Stack(
                 fit: StackFit.expand,
                 children: [
                   RepaintBoundary(
@@ -204,100 +271,58 @@ class RoomSceneState extends State<RoomScene> {
                       ),
                     ),
                   ),
-                  if (f == 0)
-                    for (final i in order)
-                      Builder(
-                        key: ValueKey(i),
-                        builder: (context) {
-                          final pos = _location(widget.drawers[i]);
-                          final (
-                            width,
-                            height,
-                            depth,
-                          ) = switch (widget.drawers[i].kind) {
-                            Furniture.bed => (1.35, .78, 1.95),
-                            Furniture.sofa => (1.65, 1.05, 1.05),
-                            Furniture.desk => (1.65, 1.03, .98),
-                            Furniture.shelf => (1.25, 1.58, .70),
-                            Furniture.cabinet => (1.12, 1.74, 1.02),
-                            Furniture.drawer => (1.10, 1.22, 1.20),
-                          };
-                          Offset projectCorner(double x, double y, double z) {
-                            final offset = widget.drawers[i].rotateLocal(x, z);
-                            return cam.project(
-                              pos.dx + offset.dx,
-                              y,
-                              pos.dy + offset.dy,
-                            );
-                          }
-
-                          final corners = [
-                            for (final x in [-width / 2, width / 2])
-                              for (final y in [0.0, height])
-                                for (final z in [-depth / 2, depth / 2])
-                                  projectCorner(x, y, z),
-                          ];
-                          final bounds = Path()..addPolygon(corners, true);
-                          final body = bounds.getBounds().inflate(4);
-                          return Positioned.fromRect(
-                            rect: Rect.fromCenter(
-                              center: body.center,
-                              width: math.max(64, body.width),
-                              height: math.max(48, body.height),
-                            ),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => widget.onDrawer(i),
-                              child: Listener(
-                                behavior: HitTestBehavior.opaque,
-                                onPointerDown: (event) {
-                                  if (widget.onMove != null &&
-                                      movingIndex == null) {
-                                    movingPointer = event.pointer;
-                                    movingIndex = i;
-                                    dragging = false;
-                                  }
-                                },
-                                child: Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      border: widget.highlightFurniture
-                                          ? Border.all(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .primary,
-                                              width: 2,
-                                            )
-                                          : null,
-                                      color: widget.highlightFurniture
-                                          ? Theme.of(context)
-                                                .colorScheme
-                                                .primaryContainer
-                                          : Theme.of(context)
-                                                .colorScheme
-                                                .surface
-                                                .withValues(alpha: .88),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                      ),
-                                      child: Text(
-                                        '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                    ),
-                                  ),
+                  for (final i in order)
+                    Positioned.fromRect(
+                      key: ValueKey(i),
+                      rect: cam.hitBox(widget.drawers[i]),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => widget.onDrawer(i),
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (event) {
+                            if (widget.onMove != null && movingIndex == null) {
+                              movingPointer = event.pointer;
+                              movingIndex = i;
+                              dragging = false;
+                            }
+                          },
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: widget.highlightFurniture
+                                    ? Border.all(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                        width: 2,
+                                      )
+                                    : null,
+                                color: widget.highlightFurniture
+                                    ? Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer
+                                    : Theme.of(context).colorScheme.surface
+                                          .withValues(alpha: .88),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                ),
+                                child: Text(
+                                  '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
                                 ),
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        ),
                       ),
+                    ),
                   if (f == 0 && widget.showZoomControls)
                     Positioned(
                       right: 6,
@@ -402,28 +427,22 @@ class _RoomPainter extends CustomPainter {
     final pink = dark ? const Color(0xffcbd898) : const Color(0xffd49ebd);
     final rim = dark ? const Color(0xffcfefaf) : const Color(0xff6984a8);
     final p = cam.project;
-    void polygon(List<Offset> points, Color color, {bool outline = true}) {
+    final fill = Paint();
+    final outline = Paint()
+      ..color = rim.withValues(alpha: .48)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .85
+      ..strokeJoin = StrokeJoin.round;
+    final baseRim = Paint()
+      ..color = rim.withValues(alpha: .62)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .8;
+    void polygon(List<Offset> points, Color color) {
       final path = Path()..addPolygon(points, true);
-      canvas.drawPath(path, Paint()..color = color);
-      if (outline) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = rim.withValues(alpha: .48)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = .85
-            ..strokeJoin = StrokeJoin.round,
-        );
-      }
+      canvas.drawPath(path, fill..color = color);
+      canvas.drawPath(path, outline);
     }
 
-    void line(Offset a, Offset b, double alpha) => canvas.drawLine(
-      a,
-      b,
-      Paint()
-        ..color = rim.withValues(alpha: alpha)
-        ..strokeWidth = .8,
-    );
     if (!thumbnail) {
       polygon([
         p(-3, 0, -3),
@@ -431,11 +450,19 @@ class _RoomPainter extends CustomPainter {
         p(3, 0, 3),
         p(-3, 0, 3),
       ], blue.withValues(alpha: .17));
+      final grid = Path();
       for (var i = -5; i <= 5; i++) {
         final t = i * .6;
-        line(p(t, 0, -3), p(t, 0, 3), .28);
-        line(p(-3, 0, t), p(3, 0, t), .28);
+        grid.addPolygon([p(t, 0, -3), p(t, 0, 3)], false);
+        grid.addPolygon([p(-3, 0, t), p(3, 0, t)], false);
       }
+      canvas.drawPath(
+        grid,
+        Paint()
+          ..color = rim.withValues(alpha: .28)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .8,
+      );
       // Select the far edge on each axis as the camera orbits.
       final backX = cam.s >= 0 ? -1.0 : 1.0;
       final backZ = cam.c >= 0 ? -1.0 : 1.0;
@@ -468,31 +495,40 @@ class _RoomPainter extends CustomPainter {
       double d,
       Color tint,
     ) {
-      final radius = math.min(w, d) * .36;
-      final ring = <Offset>[];
-      for (var corner = 0; corner < 4; corner++) {
-        final cx = x + (corner == 0 || corner == 3 ? 1 : -1) * (w / 2 - radius);
-        final cz = z + (corner < 2 ? 1 : -1) * (d / 2 - radius);
-        for (final direction in arcs[corner]) {
-          ring.add(Offset(cx, cz) + direction * radius);
-        }
-      }
       solids.add((
-        depth: cam.depth(x, z) * math.cos(cam.pitch) + y * math.sin(cam.pitch),
+        depth: cam.depth(x, z) * cam.cosPitch + y * cam.sinPitch,
         draw: () {
-          final top = [for (final v in ring) p(v.dx, y + h, v.dy)];
-          final bottom = [for (final v in ring) p(v.dx, y, v.dy)];
-          for (var i = 0; i < ring.length; i++) {
-            final j = (i + 1) % ring.length, edge = ring[j] - ring[i];
-            final light = (edge.dy * cam.s - edge.dx * cam.c) / edge.distance;
-            if (light <= 0) continue;
-            polygon(
-              [bottom[i], bottom[j], top[j], top[i]],
-              tint.withValues(alpha: .32 + .26 * light),
-              outline: false,
-            );
-            line(bottom[i], bottom[j], .62);
+          final radius = math.min(w, d) * .36;
+          final top = <Offset>[];
+          var left = 0, right = 0;
+          for (var corner = 0; corner < 4; corner++) {
+            final cx =
+                x + (corner == 0 || corner == 3 ? 1 : -1) * (w / 2 - radius);
+            final cz = z + (corner < 2 ? 1 : -1) * (d / 2 - radius);
+            for (final dir in arcs[corner]) {
+              final point = p(
+                cx + dir.dx * radius,
+                y + h,
+                cz + dir.dy * radius,
+              );
+              top.add(point);
+              if (point.dx < top[left].dx) left = top.length - 1;
+              if (point.dx > top[right].dx) right = top.length - 1;
+            }
           }
+
+          // The visible edge of a convex footprint runs from right to left.
+          // Extrude that edge in one pass, sharing the top's projected points.
+          final drop = Offset(0, h * cam.cosPitch * cam.scale);
+          final front = <Offset>[top[right]];
+          for (var i = right; i != left;) {
+            i = (i + 1) % top.length;
+            front.add(top[i]);
+          }
+          final bottom = [for (final point in front) point + drop];
+          final side = Path()..addPolygon([...front, ...bottom.reversed], true);
+          canvas.drawPath(side, fill..color = tint.withValues(alpha: .51));
+          canvas.drawPath(Path()..addPolygon(bottom, false), baseRim);
           polygon(
             top,
             Color.lerp(

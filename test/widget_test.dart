@@ -258,6 +258,55 @@ void main() {
     }
   });
 
+  testWidgets(
+    'vertical and diagonal orbits take priority inside a scrollable Home',
+    (tester) async {
+      await start(tester);
+      await tester.binding.setSurfaceSize(const Size(412, 620));
+      await tester.pumpAndSettle();
+      final scene = find.byType(RoomScene);
+      final camera = tester.state<RoomSceneState>(scene);
+      final center = tester.getCenter(scene);
+      final startPitch = camera.pitch;
+      final startYaw = camera.yaw;
+      await tester.dragFrom(center, const Offset(0, -75));
+      await tester.pumpAndSettle();
+      expect(camera.pitch, lessThan(startPitch));
+      await tester.dragFrom(center, const Offset(75, 55));
+      await tester.pumpAndSettle();
+      expect(camera.yaw, greaterThan(startYaw));
+      expect(tester.getCenter(scene), center);
+
+      await tester.drag(find.text('Your space'), const Offset(0, -80));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(scene).dy, lessThan(center.dy));
+      await tester.tap(find.text('Drawer · 8'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Drawer inventory'), findsOneWidget);
+    },
+  );
+
+  testWidgets('resetting the camera during a drawer zoom restores room input', (
+    tester,
+  ) async {
+    await start(tester);
+    final scene = find.byType(RoomScene);
+    final camera = tester.state<RoomSceneState>(scene);
+    await tester.tap(find.text('Drawer · 8'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(tester.widget<RoomScene>(scene).focus, greaterThan(0));
+    await tester.tap(find.byTooltip('Reset camera'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RoomScene>(scene).focus, 0);
+    final startYaw = camera.yaw;
+    await tester.drag(scene, const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    expect(camera.yaw, lessThan(startYaw));
+  });
+
   testWidgets('Home keeps wheel and pinch zoom without visible controls', (
     tester,
   ) async {
@@ -355,9 +404,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Stored in Drawer'), findsOneWidget);
+      final paused = tester.getCenter(watch.first);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.getCenter(watch.first), paused);
       await tester.tap(find.text('Done'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.getCenter(watch), isNot(paused));
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
