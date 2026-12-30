@@ -9,13 +9,14 @@ import 'furniture.dart';
 
 // Orthographic orbit camera. X and Z span the floor, Y is height.
 class _Camera {
-  _Camera(Size size, double yaw, this.pitch, double zoom, this.target)
+  _Camera(this.size, double yaw, this.pitch, double zoom, this.target)
     : c = math.cos(yaw),
       s = math.sin(yaw),
       sinPitch = math.sin(pitch),
       cosPitch = math.cos(pitch),
       scale = size.shortestSide * zoom / 9.4,
       origin = size.center(Offset.zero);
+  final Size size;
   final double c, s, pitch, scale, sinPitch, cosPitch;
   final Offset origin;
   final Offset target;
@@ -100,6 +101,20 @@ class RoomSceneState extends State<RoomScene> {
   bool dragging = false;
   int? movingPointer;
 
+  // A drag only moves the scene and the already laid-out furniture labels.
+  // Re-measure the hit boxes once when the gesture ends, including on cancel.
+  final _orbit = ValueNotifier<_Camera?>(null);
+
+  @override
+  void dispose() {
+    _orbit.dispose();
+    super.dispose();
+  }
+
+  void _finishOrbit(ScaleEndDetails _) {
+    if (_orbit.value != null) setState(() => _orbit.value = null);
+  }
+
   void endMove(Offset? point) {
     final index = movingIndex;
     movingIndex = null;
@@ -128,10 +143,21 @@ class RoomSceneState extends State<RoomScene> {
   }
 
   void reset() => setState(() {
+    _orbit.value = null;
     yaw = .65;
     pitch = .52;
     zoom = 1;
   });
+
+  void _setZoom(double value) {
+    final next = value.clamp(.6, 2.5);
+    if (next == zoom) return;
+    // A wheel or trackpad can zoom before the drag pointer is released.
+    setState(() {
+      _orbit.value = null;
+      zoom = next;
+    });
+  }
 
   void _startGesture(ScaleStartDetails event) {
     initialZoom = zoom;
@@ -144,8 +170,7 @@ class RoomSceneState extends State<RoomScene> {
   void _updateGesture(ScaleUpdateDetails event, _Camera camera) {
     if (event.pointerCount > 1 || event.scale != 1) {
       endMove(null);
-      final next = (initialZoom * event.scale).clamp(.6, 2.5);
-      if (next != zoom) setState(() => zoom = next);
+      _setZoom(initialZoom * event.scale);
       return;
     }
     if (movingIndex case final i?) {
@@ -159,11 +184,10 @@ class RoomSceneState extends State<RoomScene> {
     final delta = event.focalPointDelta;
     final nextPitch = (pitch + delta.dy / 220).clamp(.23, .95);
     if (delta.dx == 0 && nextPitch == pitch) return;
-    setState(() {
-      yaw = (yaw + delta.dx / 120) % (2 * math.pi);
-      if (yaw > math.pi) yaw -= 2 * math.pi;
-      pitch = nextPitch;
-    });
+    yaw = (yaw + delta.dx / 120) % (2 * math.pi);
+    if (yaw > math.pi) yaw -= 2 * math.pi;
+    pitch = nextPitch;
+    _orbit.value = _Camera(camera.size, yaw, pitch, zoom, Offset.zero);
   }
 
   Widget _roomGestures(BuildContext context, _Camera camera, Widget child) {
@@ -182,6 +206,7 @@ class RoomSceneState extends State<RoomScene> {
                   ..trackpadScrollCausesScale = true
                   ..dragStartBehavior = DragStartBehavior.down
                   ..onStart = _startGesture
+                  ..onEnd = _finishOrbit
                   ..onUpdate = (event) => _updateGesture(event, camera);
               },
             ),
@@ -221,13 +246,6 @@ class RoomSceneState extends State<RoomScene> {
           zoom * (1 - f) + 2.7 * f,
           target,
         );
-        final positions = [
-          if (f == 0)
-            for (final drawer in widget.drawers) _location(drawer),
-        ];
-        final depths = [for (final pos in positions) cam.depth(pos.dx, pos.dy)];
-        final order = List.generate(depths.length, (i) => i)
-          ..sort((a, b) => depths[a].compareTo(depths[b]));
         return ClipRect(
           child: Listener(
             onPointerDown: (event) {
@@ -246,10 +264,7 @@ class RoomSceneState extends State<RoomScene> {
                 GestureBinding.instance.pointerSignalResolver.register(event, (
                   _,
                 ) {
-                  setState(
-                    () => zoom = (zoom * math.exp(-event.scrollDelta.dy * .002))
-                        .clamp(.6, 2.5),
-                  );
+                  _setZoom(zoom * math.exp(-event.scrollDelta.dy * .002));
                 });
               }
             },
@@ -268,60 +283,65 @@ class RoomSceneState extends State<RoomScene> {
                         selected,
                         widget.open,
                         highlightFurniture: widget.highlightFurniture,
+                        orbit: _orbit,
                       ),
                     ),
                   ),
-                  for (final i in order)
-                    Positioned.fromRect(
-                      key: ValueKey(i),
-                      rect: cam.hitBox(widget.drawers[i]),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => widget.onDrawer(i),
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerDown: (event) {
-                            if (widget.onMove != null && movingIndex == null) {
-                              movingPointer = event.pointer;
-                              movingIndex = i;
-                              dragging = false;
-                            }
-                          },
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                border: widget.highlightFurniture
-                                    ? Border.all(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                        width: 2,
-                                      )
-                                    : null,
-                                color: widget.highlightFurniture
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .primaryContainer
-                                    : Theme.of(context).colorScheme.surface
-                                          .withValues(alpha: .88),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                ),
-                                child: Text(
-                                  '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11),
+                  if (f == 0)
+                    Flow(
+                      delegate: _FurnitureTargets(cam, widget.drawers, _orbit),
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (var i = 0; i < widget.drawers.length; i++)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => widget.onDrawer(i),
+                            child: Listener(
+                              behavior: HitTestBehavior.opaque,
+                              onPointerDown: (event) {
+                                if (widget.onMove != null &&
+                                    movingIndex == null) {
+                                  movingPointer = event.pointer;
+                                  movingIndex = i;
+                                  dragging = false;
+                                }
+                              },
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    border: widget.highlightFurniture
+                                        ? Border.all(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                            width: 2,
+                                          )
+                                        : null,
+                                    color: widget.highlightFurniture
+                                        ? Theme.of(context)
+                                              .colorScheme
+                                              .primaryContainer
+                                        : Theme.of(context).colorScheme.surface
+                                              .withValues(alpha: .88),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                    ),
+                                    child: Text(
+                                      '${widget.drawers[i].name} · ${widget.drawers[i].items.length}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                      ],
                     ),
                   if (f == 0 && widget.showZoomControls)
                     Positioned(
@@ -338,9 +358,7 @@ class RoomSceneState extends State<RoomScene> {
                               icon: const Icon(Icons.remove),
                               onPressed: zoom <= .6
                                   ? null
-                                  : () => setState(
-                                      () => zoom = (zoom - .2).clamp(.6, 2.5),
-                                    ),
+                                  : () => _setZoom(zoom - .2),
                             ),
                             Text(
                               '${(zoom * 100).round()}%',
@@ -351,9 +369,7 @@ class RoomSceneState extends State<RoomScene> {
                               icon: const Icon(Icons.add),
                               onPressed: zoom >= 2.5
                                   ? null
-                                  : () => setState(
-                                      () => zoom = (zoom + .2).clamp(.6, 2.5),
-                                    ),
+                                  : () => _setZoom(zoom + .2),
                             ),
                           ],
                         ),
@@ -367,6 +383,48 @@ class RoomSceneState extends State<RoomScene> {
       },
     ),
   );
+}
+
+// Keep the label at the foot of its piece, even when the projected width
+// changes during a drag. Flow also hit-tests in reverse paint order.
+class _FurnitureTargets extends FlowDelegate {
+  _FurnitureTargets(this.camera, this.drawers, this.orbit)
+    : super(repaint: orbit);
+
+  final _Camera camera;
+  final List<RoomDrawer> drawers;
+  final ValueNotifier<_Camera?> orbit;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tight(camera.hitBox(drawers[i]).size);
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final cam = orbit.value ?? camera;
+    final depths = [
+      for (final drawer in drawers)
+        cam.depth(drawer.position.dx, drawer.position.dy),
+    ];
+    final order = List.generate(depths.length, (i) => i)
+      ..sort((a, b) => depths[a].compareTo(depths[b]));
+    for (final i in order) {
+      final anchor = cam.hitBox(drawers[i]).bottomCenter;
+      final offset =
+          anchor - context.getChildSize(i)!.bottomCenter(Offset.zero);
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(offset.dx, offset.dy, 0),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(_FurnitureTargets old) =>
+      old.camera != camera || old.drawers != drawers;
+
+  @override
+  bool shouldRepaint(_FurnitureTargets old) => old.orbit != orbit;
 }
 
 class FurnitureThumbnail extends StatelessWidget {
@@ -395,14 +453,15 @@ class FurnitureThumbnail extends StatelessWidget {
 
 class _RoomPainter extends CustomPainter {
   _RoomPainter(
-    this.cam,
+    this.camera,
     this.drawers,
     this.dark,
     this.selected,
     this.open, {
     this.thumbnail = false,
     this.highlightFurniture = false,
-  });
+    this.orbit,
+  }) : super(repaint: orbit);
   final bool thumbnail;
   final bool highlightFurniture;
   static final arcs = [
@@ -415,7 +474,8 @@ class _RoomPainter extends CustomPainter {
           ),
       ],
   ];
-  final _Camera cam;
+  final _Camera camera;
+  final ValueNotifier<_Camera?>? orbit;
   final List<RoomDrawer> drawers;
   final bool dark;
   final int? selected;
@@ -426,6 +486,7 @@ class _RoomPainter extends CustomPainter {
     final blue = dark ? const Color(0xffb7d991) : const Color(0xff779cca);
     final pink = dark ? const Color(0xffcbd898) : const Color(0xffd49ebd);
     final rim = dark ? const Color(0xffcfefaf) : const Color(0xff6984a8);
+    final cam = orbit?.value ?? camera;
     final p = cam.project;
     final fill = Paint();
     final outline = Paint()
@@ -619,11 +680,11 @@ class _RoomPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RoomPainter old) =>
-      old.cam.c != cam.c ||
-      old.cam.s != cam.s ||
-      old.cam.pitch != cam.pitch ||
-      old.cam.scale != cam.scale ||
-      old.cam.target != cam.target ||
+      old.camera.c != camera.c ||
+      old.camera.s != camera.s ||
+      old.camera.pitch != camera.pitch ||
+      old.camera.scale != camera.scale ||
+      old.camera.target != camera.target ||
       old.highlightFurniture != highlightFurniture ||
       old.dark != dark ||
       old.selected != selected ||
